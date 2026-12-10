@@ -64,7 +64,7 @@ async function requestPairingCode () {
   try {
     const code = await sock.requestPairingCode(global.botNumberCode)
     pairingPrinted = true
-    console.log(`\n[CODE DE LIAISON] ${code}\nEntre ce code dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone (compte ${global.botNumberCode}). Prends ton temps, ce code reste valable jusqu'à ce qu'il soit entré ou que le bot redémarre.\n`)
+    console.log(`\n[CODE DE LIAISON] ${code}\nEntre ce code TOUT DE SUITE (en quelques secondes) dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone (compte ${global.botNumberCode}). Le code expire vite, ne traîne pas.\n`)
   } catch (e) {
     console.log(`[id102] Échec de la demande de code (tentative ${pairingTries}/5) :`, e?.message || e)
     pairingPrinted = false
@@ -172,8 +172,11 @@ async function startSocket () {
       const reason = lastDisconnect?.error?.message || ''
       console.log(`[id102] Déconnecté : raison=${code} ${reason}`)
       if (code === 401) { await handleSessionInvalid(); return }
+      // Si la connexion tombe pendant l'attente du code, l'ancien code est mort :
+      // on autorise un code tout neuf à la prochaine connexion.
+      if (awaitingCode) pairingPrinted = false
       if (awaitingCode && (code === 428 || code === 515)) {
-        console.log('[id102] Reconnexion avec le même code de liaison...')
+        console.log('[id102] Reconnexion, un nouveau code va s’afficher...')
         setTimeout(() => startSocket(), 3000)
         return
       }

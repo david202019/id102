@@ -28,7 +28,7 @@ termux-wake-lock
 npm run code
 ```
 
-Entrer le code affiché dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone, pour le compte `212632739490`. Un seul code est affiché, il reste valable jusqu'à ce qu'il soit entré ou que le bot redémarre.
+Entrer le code affiché dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone, pour le compte `212632739490`. Entre le code tout de suite (en quelques secondes) : il expire vite. Avant ça, vérifie que le compte WhatsApp du téléphone est bien `212632739490` (WhatsApp > Paramètres > profil) : si c'est un autre numéro, WhatsApp refuse le code avec « Couldn't link device ».
 
 Après la liaison, pour garder le bot en marche :
 
