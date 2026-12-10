@@ -30,6 +30,18 @@ npm run code
 
 Entrer le code affiché dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone, pour le compte `212632739490`. Entre le code tout de suite (en quelques secondes) : il expire vite. Avant ça, vérifie que le compte WhatsApp du téléphone est bien `212632739490` (WhatsApp > Paramètres > profil) : si c'est un autre numéro, WhatsApp refuse le code avec « Couldn't link device ».
 
+### Si le code est toujours refusé : liaison par QR
+
+```bash
+cd ~/id102
+git pull
+npm install
+rm -rf id102Session
+npm run qr
+```
+
+Un QR s'affiche dans Termux. Scanne-le avec WhatsApp > Appareils liés > Lier un appareil. Si le QR est sur le même téléphone, fais une capture d'écran du QR puis choisis-la depuis la galerie dans l'écran de scan de WhatsApp.
+
 Après la liaison, pour garder le bot en marche :
 
 ```bash
