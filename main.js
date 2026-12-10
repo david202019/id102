@@ -11,6 +11,7 @@ import makeWASocket, {
   jidNormalizedUser
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
+import qrcode from 'qrcode-terminal'
 import fs from 'fs'
 import path from 'path'
 
@@ -33,6 +34,7 @@ async function isOwnerInChat (chatId, sender, isGroup) {
   } catch { return false }
 }
 
+const useQR = process.argv.includes('qr')
 let sock = null
 let pairingTries = 0
 let pairingPrinted = false
@@ -159,7 +161,16 @@ async function startSocket () {
 
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update
-    if (qr && !pairingPrinted) await requestPairingCode()
+    if (qr) {
+      if (useQR) {
+        // Mode QR : scanne le QR avec WhatsApp > Appareils liés > Lier un appareil
+        pairingPrinted = true
+        console.log('\n[QR] Scanne ce code avec WhatsApp :\n')
+        qrcode.generate(qr, { small: true })
+      } else if (!pairingPrinted) {
+        await requestPairingCode()
+      }
+    }
     if (connection === 'open') {
       hadValidSession = true
       sessionInvalidated = false
@@ -172,9 +183,9 @@ async function startSocket () {
       const reason = lastDisconnect?.error?.message || ''
       console.log(`[id102] Déconnecté : raison=${code} ${reason}`)
       if (code === 401) { await handleSessionInvalid(); return }
-      // Si la connexion tombe pendant l'attente du code, l'ancien code est mort :
-      // on autorise un code tout neuf à la prochaine connexion.
-      if (awaitingCode) pairingPrinted = false
+      // Si la connexion tombe pendant l'attente du code / du scan, l'ancien code est mort :
+      // on autorise un code / QR tout neuf à la prochaine connexion.
+      if (awaitingCode || useQR) pairingPrinted = false
       if (awaitingCode && (code === 428 || code === 515)) {
         console.log('[id102] Reconnexion, un nouveau code va s’afficher...')
         setTimeout(() => startSocket(), 3000)
