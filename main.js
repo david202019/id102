@@ -17,7 +17,7 @@ import path from 'path'
 
 const SESSION = global.sessionFolder || 'id102Session'
 const VO_DIR = './tmp/viewonce'
-const FALLBACK_WA_VERSION = [2, 3000, 1057788672]
+const FALLBACK_WA_VERSION = [2, 3000, 1058389374]
 fs.mkdirSync(VO_DIR, { recursive: true })
 
 const digitsOf = (jid = '') => String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
@@ -43,19 +43,29 @@ let sessionInvalidated = false
 let hadValidSession = false
 
 async function getVersion () {
-  try {
-    const { version, isLatest } = await fetchLatestWaWebVersion()
-    console.log(`[id102] Version WhatsApp : ${version.join('.')} (isLatest=${isLatest})`)
-    return version
-  } catch (e) {
+  // La version récupérée peut être périmée (isLatest=false) quand le réseau
+  // flanche : se connecter avec une vieille version vaut un 401 immédiat.
+  // On réessaie jusqu'à obtenir la vraie dernière version.
+  for (let i = 0; i < 3; i++) {
     try {
-      const { version } = await fetchLatestBaileysVersion()
-      console.log(`[id102] Version Baileys (secours) : ${version.join('.')}`)
-      return version
-    } catch {
-      console.log('[id102] Version de secours utilisée')
-      return FALLBACK_WA_VERSION
+      const { version, isLatest } = await fetchLatestWaWebVersion()
+      if (isLatest) {
+        console.log(`[id102] Version WhatsApp : ${version.join('.')} (isLatest=true)`)
+        return version
+      }
+      console.log(`[id102] Version récupérée périmée (${version.join('.')}), nouvel essai ${i + 1}/3...`)
+    } catch (e) {
+      console.log(`[id102] Échec de la récupération de version (essai ${i + 1}/3) :`, e?.message || e)
     }
+    await new Promise(r => setTimeout(r, 2000))
+  }
+  try {
+    const { version } = await fetchLatestBaileysVersion()
+    console.log(`[id102] Version Baileys (secours) : ${version.join('.')}`)
+    return version
+  } catch {
+    console.log('[id102] Version de secours utilisée')
+    return FALLBACK_WA_VERSION
   }
 }
 
