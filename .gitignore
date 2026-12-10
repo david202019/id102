@@ -1,0 +1,5 @@
+node_modules/
+id102Session/
+id102Session-invalide-*/
+tmp/
+*.log

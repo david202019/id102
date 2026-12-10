@@ -1,0 +1,52 @@
+# id102 — Bot WhatsApp minimal
+
+Bot WhatsApp (Baileys) créé de zéro, avec seulement 7 commandes.
+
+## Commandes
+
+| Commande | Qui | Effet |
+|---|---|---|
+| `.pfp` | tout le monde | Répondre au message de quelqu'un : envoie sa photo de profil dans le groupe |
+| `.viewonce` | tout le monde | Répondre à une photo/vidéo vue une fois : la renvoie normalement (marche seulement si le média n'a pas été ouvert et que le bot était en ligne quand il a été envoyé) |
+| `.hh` | admins + propriétaire | Répondre au message de quelqu'un : l'expulse du groupe |
+| `.hhh` | admins + propriétaire | Ferme le groupe (seuls les admins peuvent écrire) |
+| `.lkossan 7l lbab` | admins + propriétaire | Ouvre le groupe (tout le monde peut écrire) |
+| `.menu` | tout le monde | Répond : سير تحوا او9 |
+| `.admin` | tout le monde | Affiche le menu des commandes |
+
+Le bot doit être **admin du groupe** pour `.hh`, `.hhh` et `.lkossan`.
+Propriétaire et numéro de liaison : `212632739490` (voir `config.js`).
+
+## Installation sur Termux (téléphone)
+
+```bash
+pkg install -y git nodejs
+git clone https://github.com/david202019/id102
+cd id102
+npm install
+termux-wake-lock
+npm run code
+```
+
+Entrer le code affiché dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone, pour le compte `212632739490`. Un seul code est affiché, il reste valable jusqu'à ce qu'il soit entré ou que le bot redémarre.
+
+Après la liaison, pour garder le bot en marche :
+
+```bash
+npm i -g pm2 && pm2 start index.js && pm2 save
+```
+
+## Mise à jour
+
+```bash
+cd ~/id102
+git pull
+npm run code
+```
+
+Pas besoin de nouveau code d'appairage après une mise à jour, sauf si WhatsApp déconnecte la session (erreur 401) : dans ce cas le bot sauvegarde l'ancienne session et demande un nouveau code.
+
+## Données
+
+`npm install` télécharge environ 100 Mo une seule fois. `git pull` ensuite ne télécharge que quelques Ko.
+Ne jamais partager le dossier `id102Session/` : il contient les identifiants de connexion WhatsApp.
