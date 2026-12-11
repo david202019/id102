@@ -8,7 +8,8 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   DisconnectReason,
   downloadContentFromMessage,
-  jidNormalizedUser
+  jidNormalizedUser,
+  Browsers
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
 // qrcode-terminal n'est chargé qu'en mode QR (import dynamique plus bas),
@@ -165,7 +166,9 @@ async function startSocket () {
     version,
     auth: state,
     printQRInTerminal: false,
-    browser: ['id102', 'Chrome', '1.0'],
+    // Identité navigateur standard : un nom personnalisé ('id102') peut faire
+    // rejeter la liaison par code par les versions récentes de WhatsApp.
+    browser: Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
