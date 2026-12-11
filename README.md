@@ -15,7 +15,7 @@ Bot WhatsApp (Baileys) créé de zéro, avec seulement 7 commandes.
 | `.admin` | tout le monde | Affiche le menu des commandes |
 
 Le bot doit être **admin du groupe** pour `.hh`, `.hhh` et `.lkossan`.
-Propriétaire et numéro de liaison : `212632739490` (voir `config.js`).
+Propriétaire : `212632739490` — numéro de liaison (test WhatsApp normal) : `212722763020` (voir `config.js`).
 
 ## Installation sur Termux (téléphone)
 
@@ -28,7 +28,7 @@ termux-wake-lock
 npm run code
 ```
 
-Entrer le code affiché dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone, pour le compte `212632739490`. Entre le code tout de suite (en quelques secondes) : il expire vite. Avant ça, vérifie que le compte WhatsApp du téléphone est bien `212632739490` (WhatsApp > Paramètres > profil) : si c'est un autre numéro, WhatsApp refuse le code avec « Couldn't link device ».
+Entrer le code affiché dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone, pour le compte `212722763020` (0722763020). Entre le code tout de suite (en quelques secondes) : il expire vite. Avant ça, vérifie que le compte WhatsApp du téléphone est bien `212722763020` (WhatsApp > Paramètres > profil) : si c'est un autre numéro, WhatsApp refuse le code avec « Couldn't link device ».
 
 ### Si le code est toujours refusé : liaison par QR
 
