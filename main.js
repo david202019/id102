@@ -11,7 +11,8 @@ import makeWASocket, {
   jidNormalizedUser
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
-import qrcode from 'qrcode-terminal'
+// qrcode-terminal n'est chargé qu'en mode QR (import dynamique plus bas),
+// pour que le mode code marche sans npm install après un git pull.
 import fs from 'fs'
 import path from 'path'
 
@@ -176,6 +177,7 @@ async function startSocket () {
         // Mode QR : scanne le QR avec WhatsApp > Appareils liés > Lier un appareil
         pairingPrinted = true
         console.log('\n[QR] Scanne ce code avec WhatsApp :\n')
+        const { default: qrcode } = await import('qrcode-terminal')
         qrcode.generate(qr, { small: true })
       } else if (!pairingPrinted) {
         await requestPairingCode()
@@ -192,6 +194,14 @@ async function startSocket () {
       const code = lastDisconnect?.error?.output?.statusCode
       const reason = lastDisconnect?.error?.message || ''
       console.log(`[id102] Déconnecté : raison=${code} ${reason}`)
+      if (code === 516) {
+        // WhatsApp refuse la liaison d'un appareil compagnon pour certains
+        // comptes Business (erreur 516 juste après pair-success, puis 401).
+        // Ni un nouveau code ni un QR ne corrigent ça côté bot, et boucler
+        // les tentatives peut prolonger le blocage : on s'arrête proprement.
+        console.log('[id102] Erreur 516 : WhatsApp bloque la liaison pour ce compte (cas connu sur WhatsApp Business). Arrêt sans réessayer. Ne relance pas en boucle ; réessaie plus tard, une seule fois.')
+        process.exit(0)
+      }
       if (code === 401) { await handleSessionInvalid(); return }
       // Si la connexion tombe pendant l'attente du code / du scan, l'ancien code est mort :
       // on autorise un code / QR tout neuf à la prochaine connexion.
