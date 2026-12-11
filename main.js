@@ -1,4 +1,4 @@
-// id102 — bot WhatsApp minimal (Baileys 7)
+// IDOSR — bot WhatsApp minimal (Baileys 7)
 // Commandes : .pfp .viewonce .hh .hhh .lkossan .menu .admin
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
@@ -52,21 +52,21 @@ async function getVersion () {
     try {
       const { version, isLatest } = await fetchLatestWaWebVersion()
       if (isLatest) {
-        console.log(`[id102] Version WhatsApp : ${version.join('.')} (isLatest=true)`)
+        console.log(`[IDOSR] Version WhatsApp : ${version.join('.')} (isLatest=true)`)
         return version
       }
-      console.log(`[id102] Version récupérée périmée (${version.join('.')}), nouvel essai ${i + 1}/3...`)
+      console.log(`[IDOSR] Version récupérée périmée (${version.join('.')}), nouvel essai ${i + 1}/3...`)
     } catch (e) {
-      console.log(`[id102] Échec de la récupération de version (essai ${i + 1}/3) :`, e?.message || e)
+      console.log(`[IDOSR] Échec de la récupération de version (essai ${i + 1}/3) :`, e?.message || e)
     }
     await new Promise(r => setTimeout(r, 2000))
   }
   try {
     const { version } = await fetchLatestBaileysVersion()
-    console.log(`[id102] Version Baileys (secours) : ${version.join('.')}`)
+    console.log(`[IDOSR] Version Baileys (secours) : ${version.join('.')}`)
     return version
   } catch {
-    console.log('[id102] Version de secours utilisée')
+    console.log('[IDOSR] Version de secours utilisée')
     return FALLBACK_WA_VERSION
   }
 }
@@ -80,7 +80,7 @@ async function requestPairingCode () {
     pairingPrinted = true
     console.log(`\n[CODE DE LIAISON] ${code}\nEntre ce code TOUT DE SUITE (en quelques secondes) dans WhatsApp > Appareils liés > Lier avec un numéro de téléphone (compte ${global.botNumberCode}). Le code expire vite, ne traîne pas.\n`)
   } catch (e) {
-    console.log(`[id102] Échec de la demande de code (tentative ${pairingTries}/5) :`, e?.message || e)
+    console.log(`[IDOSR] Échec de la demande de code (tentative ${pairingTries}/5) :`, e?.message || e)
     pairingPrinted = false
     awaitingCode = false
   }
@@ -109,7 +109,7 @@ async function cacheViewOnce (m) {
       try { fs.unlinkSync(path.join(VO_DIR, old)); fs.unlinkSync(path.join(VO_DIR, old.replace('.bin', '.json'))) } catch {}
     }
   } catch (e) {
-    console.log('[id102] cache viewonce :', e?.message || e)
+    console.log('[IDOSR] cache viewonce :', e?.message || e)
   }
 }
 
@@ -147,11 +147,11 @@ async function isBotAdmin (chatId) {
 async function handleSessionInvalid () {
   if (sessionInvalidated) return
   sessionInvalidated = true
-  console.log('[id102] Session invalide (401) : sauvegarde et nouveau code de liaison...')
+  console.log('[IDOSR] Session invalide (401) : sauvegarde et nouveau code de liaison...')
   try {
     const backup = `${SESSION}-invalide-${new Date().toISOString().replace(/[:.]/g, '-')}`
     fs.renameSync(SESSION, backup)
-    console.log(`[id102] Ancienne session sauvegardée : ${backup}`)
+    console.log(`[IDOSR] Ancienne session sauvegardée : ${backup}`)
   } catch { try { fs.rmSync(SESSION, { recursive: true, force: true }) } catch {} }
   pairingPrinted = false
   pairingTries = 0
@@ -166,7 +166,7 @@ async function startSocket () {
     version,
     auth: state,
     printQRInTerminal: false,
-    // Identité navigateur standard : un nom personnalisé ('id102') peut faire
+    // Identité navigateur standard : un nom personnalisé ('IDOSR') peut faire
     // rejeter la liaison par code par les versions récentes de WhatsApp.
     browser: Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
@@ -191,18 +191,18 @@ async function startSocket () {
       sessionInvalidated = false
       pairingPrinted = false
       awaitingCode = false
-      console.log('[id102] Connecté à WhatsApp avec succès.')
+      console.log('[IDOSR] Connecté à WhatsApp avec succès.')
     }
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode
       const reason = lastDisconnect?.error?.message || ''
-      console.log(`[id102] Déconnecté : raison=${code} ${reason}`)
+      console.log(`[IDOSR] Déconnecté : raison=${code} ${reason}`)
       if (code === 516) {
         // WhatsApp refuse la liaison d'un appareil compagnon pour certains
         // comptes Business (erreur 516 juste après pair-success, puis 401).
         // Ni un nouveau code ni un QR ne corrigent ça côté bot, et boucler
         // les tentatives peut prolonger le blocage : on s'arrête proprement.
-        console.log('[id102] Erreur 516 : WhatsApp bloque la liaison pour ce compte (cas connu sur WhatsApp Business). Arrêt sans réessayer. Ne relance pas en boucle ; réessaie plus tard, une seule fois.')
+        console.log('[IDOSR] Erreur 516 : WhatsApp bloque la liaison pour ce compte (cas connu sur WhatsApp Business). Arrêt sans réessayer. Ne relance pas en boucle ; réessaie plus tard, une seule fois.')
         process.exit(0)
       }
       if (code === 401) { await handleSessionInvalid(); return }
@@ -210,7 +210,7 @@ async function startSocket () {
       // on autorise un code / QR tout neuf à la prochaine connexion.
       if (awaitingCode || useQR) pairingPrinted = false
       if (awaitingCode && (code === 428 || code === 515)) {
-        console.log('[id102] Reconnexion, un nouveau code va s’afficher...')
+        console.log('[IDOSR] Reconnexion, un nouveau code va s’afficher...')
         setTimeout(() => startSocket(), 3000)
         return
       }
@@ -224,7 +224,7 @@ async function startSocket () {
         if (!m.message || m.key.fromMe) continue
         await cacheViewOnce(m)
         await handleCommand(m)
-      } catch (e) { console.log('[id102] message :', e?.message || e) }
+      } catch (e) { console.log('[IDOSR] message :', e?.message || e) }
     }
   })
 }
@@ -249,7 +249,7 @@ async function handleCommand (m) {
 
   // .admin — ouvre le menu des commandes
   if (cmd === 'admin') {
-    await reply(`— Menu id102 —
+    await reply(`— Menu IDOSR —
 .pfp (répondre à un message) : photo de profil de la personne
 .viewonce (répondre à une photo vue une fois) : la revoir normalement
 .hh (répondre à un message) : expulser la personne
@@ -345,6 +345,6 @@ async function handleCommand (m) {
   }
 }
 
-process.on('unhandledRejection', (e) => console.log('[id102] unhandledRejection :', e?.message || e))
-console.log('id102 — bot minimal, commandes : .pfp .viewonce .hh .hhh .lkossan .menu .admin')
+process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
+console.log('IDOSR — bot minimal, commandes : .pfp .viewonce .hh .hhh .lkossan .menu .admin')
 startSocket()

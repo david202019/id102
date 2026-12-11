@@ -1,4 +1,4 @@
-# id102 — Bot WhatsApp minimal
+# IDOSR — Bot WhatsApp minimal
 
 Bot WhatsApp (Baileys) créé de zéro, avec seulement 7 commandes.
 

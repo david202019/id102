@@ -1,4 +1,4 @@
-// id102 — lanceur : redémarre main.js en cas de crash (sauf sortie propre)
+// IDOSR — lanceur : redémarre main.js en cas de crash (sauf sortie propre)
 import { spawn } from 'child_process'
 import { fileURLToPath } from 'url'
 import path from 'path'
@@ -10,10 +10,10 @@ function start () {
   const child = spawn(process.execPath, args, { stdio: 'inherit' })
   child.on('exit', (code) => {
     if (code === 0) return
-    console.log(`[id102] main.js arrêté (code ${code}), redémarrage dans 3s...`)
+    console.log(`[IDOSR] main.js arrêté (code ${code}), redémarrage dans 3s...`)
     setTimeout(start, 3000)
   })
 }
 
-console.log('id102 — démarrage...')
+console.log('IDOSR — démarrage...')
 start()
