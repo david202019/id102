@@ -6,15 +6,15 @@ Bot WhatsApp (Baileys) créé de zéro, avec seulement 7 commandes.
 
 | Commande | Qui | Effet |
 |---|---|---|
-| `.pfp` | tout le monde | Répondre au message de quelqu'un : envoie sa photo de profil dans le groupe |
-| `.viewonce` | tout le monde | Répondre à une photo/vidéo vue une fois : la renvoie normalement (marche seulement si le média n'a pas été ouvert et que le bot était en ligne quand il a été envoyé) |
-| `.hh` | admins + propriétaire | Répondre au message de quelqu'un : l'expulse du groupe |
-| `.hhh` | admins + propriétaire | Ferme le groupe (seuls les admins peuvent écrire) |
-| `.lkossan 7l lbab` | admins + propriétaire | Ouvre le groupe (tout le monde peut écrire) |
-| `.menu` | tout le monde | Répond : سير تحوا او9 |
-| `.admin` | tout le monde | Affiche le menu des commandes |
+| `pfp` | tout le monde | Répondre au message de quelqu'un : envoie sa photo de profil dans le groupe |
+| `viewonce` | tout le monde | Répondre à une photo/vidéo vue une fois : la renvoie normalement (marche seulement si le média n'a pas été ouvert et que le bot était en ligne quand il a été envoyé) |
+| `hh` | admins + propriétaire | Répondre au message de quelqu'un : l'expulse du groupe |
+| `hhh` | admins + propriétaire | Ferme le groupe (seuls les admins peuvent écrire) |
+| `lkossan 7l lbab` | admins + propriétaire | Ouvre le groupe (tout le monde peut écrire) |
+| `menu` | tout le monde | Répond : سير تحوا او9 |
+| `admin` | tout le monde | Affiche le menu des commandes |
 
-Le bot doit être **admin du groupe** pour `.hh`, `.hhh` et `.lkossan`.
+Le bot doit être **admin du groupe** pour `hh`, `hhh` et `lkossan`.
 Propriétaire : `212632739490` — numéro de liaison (test WhatsApp normal) : `212722763020` (voir `config.js`).
 
 ## Installation sur Termux (téléphone)

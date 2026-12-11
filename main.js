@@ -234,9 +234,12 @@ async function handleCommand (m) {
   const isGroup = chatId?.endsWith('@g.us')
   const sender = isGroup ? (m.key.participant || '') : chatId
   const text = getText(m).trim()
-  if (!text.startsWith(global.prefix)) return
-  const [rawCmd, ...args] = text.slice(1).trim().split(/\s+/)
+  // Commandes sans point : "menu" suffit, ".menu" marche aussi.
+  const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
+  const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
+  const COMMANDS = ['menu', 'admin', 'pfp', 'viewonce', 'hh', 'hhh', 'lkossan']
+  if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
   const owner = await isOwnerInChat(chatId, sender, isGroup)
@@ -250,18 +253,18 @@ async function handleCommand (m) {
   // .admin — ouvre le menu des commandes
   if (cmd === 'admin') {
     await reply(`— Menu IDOSR —
-.pfp (répondre à un message) : photo de profil de la personne
-.viewonce (répondre à une photo vue une fois) : la revoir normalement
-.hh (répondre à un message) : expulser la personne
-.hhh : fermer le groupe
-.lkossan 7l lbab : ouvrir le groupe
-.menu : ...`)
+pfp (répondre à un message) : photo de profil de la personne
+viewonce (répondre à une photo vue une fois) : la revoir normalement
+hh (répondre à un message) : expulser la personne
+hhh : fermer le groupe
+lkossan 7l lbab : ouvrir le groupe
+menu : ...`)
     return
   }
 
   // .pfp — photo de profil de la personne citée
   if (cmd === 'pfp') {
-    if (!quoted?.participant) { await reply('Réponds au message de la personne dont tu veux la photo de profil, puis écris .pfp'); return }
+    if (!quoted?.participant) { await reply('Réponds au message de la personne dont tu veux la photo de profil, puis écris pfp'); return }
     try {
       const url = await sock.profilePictureUrl(quoted.participant, 'image')
       await sock.sendMessage(chatId, { image: { url }, caption: 'Photo de profil' }, { quoted: m })
@@ -271,7 +274,7 @@ async function handleCommand (m) {
 
   // .viewonce — revoir un média "voir une fois"
   if (cmd === 'viewonce') {
-    if (!quoted?.stanzaId) { await reply('Réponds à la photo / vidéo vue une fois, puis écris .viewonce'); return }
+    if (!quoted?.stanzaId) { await reply('Réponds à la photo / vidéo vue une fois, puis écris viewonce'); return }
     const base = path.join(VO_DIR, quoted.stanzaId)
     if (fs.existsSync(`${base}.bin`)) {
       const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
@@ -313,7 +316,7 @@ async function handleCommand (m) {
   // .hh — expulser la personne citée
   if (cmd === 'hh') {
     if (!await needAdmin()) return
-    if (!quoted?.participant) { await reply('Réponds au message de la personne à expulser, puis écris .hh'); return }
+    if (!quoted?.participant) { await reply('Réponds au message de la personne à expulser, puis écris hh'); return }
     const target = jidNormalizedUser(quoted.participant)
     if (digitsOf(target) === digitsOf(sock.user?.id)) { await reply('Je ne peux pas m’expulser moi-même.'); return }
     if (isOwnerJid(target)) { await reply('On n’expulse pas le propriétaire.'); return }
@@ -336,7 +339,7 @@ async function handleCommand (m) {
 
   // .lkossan 7l lbab — ouvrir le groupe
   if (cmd === 'lkossan') {
-    if (args.join(' ').toLowerCase() !== '7l lbab') { await reply('Usage : .lkossan 7l lbab'); return }
+    if (args.join(' ').toLowerCase() !== '7l lbab') { await reply('Usage : lkossan 7l lbab'); return }
     if (!await needAdmin()) return
     if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour l’ouvrir.'); return }
     await sock.groupSettingUpdate(chatId, 'announcement', false)
@@ -346,5 +349,5 @@ async function handleCommand (m) {
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : .pfp .viewonce .hh .hhh .lkossan .menu .admin')
+console.log('IDOSR — bot minimal, commandes : pfp viewonce hh hhh lkossan menu admin')
 startSocket()
