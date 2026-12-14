@@ -211,7 +211,7 @@ async function startSocket () {
     // Android : bad-request), puis reconnexion en identité Android une fois
     // la session enregistrée : WhatsApp ne livre le view-once qu'aux
     // compagnons Android, pas aux compagnons web (média vide).
-    browser: (state.creds?.registered || process.argv.includes('android')) ? Browsers.android('Chrome') : Browsers.ubuntu('Chrome'),
+    browser: (state.creds?.registered || process.argv.includes('android')) ? ['Android', 'Android', '13'] : Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
