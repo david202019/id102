@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi hh hhh OVG menu admin
+// Commandes : pfp vi bn8 FRG OVG menu admin
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import makeWASocket, {
@@ -268,7 +268,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'hh', 'hhh', 'ovg']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -284,8 +284,8 @@ async function handleCommand (m) {
   if (cmd === 'admin') {
     await reply(`pfp
 vi
-hh
-hhh
+bn8
+FRG
 OVG
 menu
 admin`)
@@ -336,10 +336,10 @@ admin`)
     return false
   }
 
-  // .hh — expulser la personne citée
-  if (cmd === 'hh') {
+  // bn8 — expulser la personne citée
+  if (cmd === 'bn8') {
     if (!await needAdmin()) return
-    if (!quoted?.participant) { await reply('Réponds au message de la personne à expulser, puis écris hh'); return }
+    if (!quoted?.participant) { await reply('Réponds au message de la personne à expulser, puis écris bn8'); return }
     const target = jidNormalizedUser(quoted.participant)
     if (digitsOf(target) === digitsOf(sock.user?.id)) { await reply('Je ne peux pas m’expulser moi-même.'); return }
     if (isOwnerJid(target)) { await reply('On n’expulse pas le propriétaire.'); return }
@@ -351,8 +351,8 @@ admin`)
     return
   }
 
-  // .hhh — fermer le groupe (seuls les admins peuvent écrire)
-  if (cmd === 'hhh') {
+  // FRG — fermer le groupe (seuls les admins peuvent écrire)
+  if (cmd === 'frg') {
     if (!await needAdmin()) return
     if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour le fermer.'); return }
     await sock.groupSettingUpdate(chatId, 'announcement', true)
@@ -371,5 +371,5 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi hh hhh OVG menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG menu admin')
 startSocket()
