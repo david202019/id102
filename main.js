@@ -113,6 +113,24 @@ async function cacheViewOnce (m) {
   }
 }
 
+// Tout sticker (normal, animé, lottie, éphémère...) est supprimé automatiquement, sans commande.
+function isSticker (m) {
+  const msg = m.message || {}
+  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg
+  return !!(inner.stickerMessage || inner.lottieStickerMessage)
+}
+
+async function deleteSticker (m) {
+  if (!isSticker(m)) return false
+  try {
+    await sock.sendMessage(m.key.remoteJid, { delete: m.key })
+    console.log('[IDOSR] Sticker supprimé automatiquement dans', m.key.remoteJid)
+  } catch (e) {
+    console.log('[IDOSR] Suppression sticker impossible (bot admin du groupe ?) :', e?.message || e)
+  }
+  return true
+}
+
 function getText (m) {
   const msg = m.message || {}
   return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || ''
@@ -222,6 +240,7 @@ async function startSocket () {
     for (const m of messages) {
       try {
         if (!m.message || m.key.fromMe) continue
+        if (await deleteSticker(m)) continue
         await cacheViewOnce(m)
         await handleCommand(m)
       } catch (e) { console.log('[IDOSR] message :', e?.message || e) }
@@ -258,7 +277,8 @@ viewonce (répondre à une photo vue une fois) : la revoir normalement
 hh (répondre à un message) : expulser la personne
 hhh : fermer le groupe
 lkossan 7l lbab : ouvrir le groupe
-menu : ...`)
+menu : ...
+Stickers : supprimés automatiquement, sans commande`)
     return
   }
 
