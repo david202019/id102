@@ -139,7 +139,7 @@ async function cacheViewOnce (m) {
 function isSticker (m) {
   const msg = m.message || {}
   const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg
-  return !!(inner.stickerMessage || inner.lottieStickerMessage)
+  return !!(inner.stickerMessage || inner.lottieStickerMessage || inner.audioStickerMessage || inner.audioStickerPackMessage || inner.stickerPackMessage)
 }
 
 async function deleteSticker (m) {
