@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi hh hhh lkossan menu admin
+// Commandes : pfp vi hh hhh OVG menu admin
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import makeWASocket, {
@@ -268,7 +268,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'hh', 'hhh', 'lkossan']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'hh', 'hhh', 'ovg']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -286,7 +286,7 @@ async function handleCommand (m) {
 vi
 hh
 hhh
-lkossan 7l lbab
+OVG
 menu
 admin`)
     return
@@ -360,9 +360,8 @@ admin`)
     return
   }
 
-  // .lkossan 7l lbab — ouvrir le groupe
-  if (cmd === 'lkossan') {
-    if (args.join(' ').toLowerCase() !== '7l lbab') { await reply('Usage : lkossan 7l lbab'); return }
+  // OVG — ouvrir le groupe
+  if (cmd === 'ovg') {
     if (!await needAdmin()) return
     if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour l’ouvrir.'); return }
     await sock.groupSettingUpdate(chatId, 'announcement', false)
@@ -372,5 +371,5 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi hh hhh lkossan menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi hh hhh OVG menu admin')
 startSocket()
