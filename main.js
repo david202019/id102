@@ -282,6 +282,7 @@ async function handleCommand (m) {
 
   // .admin — ouvre le menu des commandes
   if (cmd === 'admin') {
+    if (!owner) { await reply('dir dyalk aw9 mali 5dam 3ndk hhhh'); return }
     await reply(`pfp
 vi
 bn8
