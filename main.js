@@ -224,7 +224,7 @@ async function startSocket () {
         pairingPrinted = true
         console.log('\n[QR] Scanne ce code avec WhatsApp :\n')
         const { default: qrcode } = await import('qrcode-terminal')
-        qrcode.generate(qr, { small: true })
+        qrcode.generate(qr, { small: false })
       } else if (!pairingPrinted) {
         await requestPairingCode()
       }
