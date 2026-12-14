@@ -296,7 +296,7 @@ async function handleCommand (m) {
 
   // .admin — ouvre le menu des commandes
   if (cmd === 'admin') {
-    if (!owner) { await reply('dir dyalk aw9 mali 5dam 3ndk hhhh'); return }
+    if (!owner) { console.log('[IDOSR] admin refusé, expéditeur :', sender, m.key.participantAlt || '', m.key.remoteJidAlt || ''); await reply('dir dyalk aw9 mali 5dam 3ndk hhhh'); return }
     await reply(`pfp
 vi
 bn8
@@ -338,6 +338,7 @@ admin`)
       else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
       return
     }
+    console.log('[IDOSR] vi : aucun média en cache pour', chatId, 'cité :', quoted?.stanzaId || '-')
     await reply('Impossible de récupérer ce média : le bot n’était pas en ligne quand il a été envoyé, ou la session doit être ré-appairée en identité Android. Envoie une nouvelle photo vue une fois pendant que le bot est en ligne, puis réponds avec vi.')
     return
   }
