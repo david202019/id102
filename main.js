@@ -373,4 +373,27 @@ admin`)
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
 console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG menu admin')
+
+// Premier lancement : demander les numéros dans Termux et les garder
+// uniquement sur le téléphone (local.json, jamais publié sur GitHub).
+async function ensureLocalConfig () {
+  if (global.botNumberCode && global.owner?.length) return
+  const { createInterface } = await import('readline')
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  const lines = rl[Symbol.asyncIterator]()
+  const ask = async (q) => { process.stdout.write(q); const { value } = await lines.next(); return value || '' }
+  console.log('Configuration locale (les numéros restent sur ce téléphone, ils ne sont pas publiés) :')
+  if (!global.botNumberCode) {
+    global.botNumberCode = (await ask('Numéro du bot, format international sans + (ex. 2126...) : ')).replace(/\D/g, '')
+  }
+  if (!global.owner?.length) {
+    const owners = await ask('Numéro(s) du propriétaire, séparés par une virgule : ')
+    global.owner = owners.split(',').map(s => s.replace(/\D/g, '')).filter(Boolean)
+  }
+  rl.close()
+  fs.writeFileSync('./local.json', JSON.stringify({ owner: global.owner, botNumberCode: global.botNumberCode }, null, 2))
+  console.log('Enregistré dans local.json (local uniquement).')
+}
+
+await ensureLocalConfig()
 startSocket()
