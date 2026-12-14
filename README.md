@@ -15,9 +15,7 @@ admin
 Les stickers sont supprimés automatiquement, sans commande.
 Le bot doit être **admin du groupe** pour bn8, FRG, OVG et la suppression des stickers.
 
-Aucun numéro de téléphone n'est publié dans ce dépôt. Au premier lancement,
-le bot demande le numéro du bot et celui du propriétaire dans Termux et les
-enregistre dans `local.json`, uniquement sur le téléphone (ignoré par git).
+La configuration est dans `config.js`.
 
 ## Installation sur Termux (téléphone)
 
@@ -41,4 +39,4 @@ git pull
 npm run code
 ```
 
-Ne jamais partager le dossier `id102Session/` ni `local.json`.
+Ne jamais partager le dossier `id102Session/`.
