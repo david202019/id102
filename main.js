@@ -190,14 +190,16 @@ async function handleSessionInvalid () {
 async function startSocket () {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION)
   const version = await getVersion()
+  console.log('[IDOSR] Identité :', state.creds?.registered ? 'Android (view-once)' : 'Web (appairage)')
   sock = makeWASocket({
     version,
     auth: state,
     printQRInTerminal: false,
-    // Identité Android : WhatsApp ne livre le view-once qu'aux compagnons
-    // Android, pas aux compagnons web (Ubuntu/Chrome = média vide).
-    // Une session déjà appairée en web doit être ré-appairée pour en profiter.
-    browser: Browsers.android('13'),
+    // Appairage en identité web (le code d'appairage est refusé en identité
+    // Android : bad-request), puis reconnexion en identité Android une fois
+    // la session enregistrée : WhatsApp ne livre le view-once qu'aux
+    // compagnons Android, pas aux compagnons web (média vide).
+    browser: state.creds?.registered ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
