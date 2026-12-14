@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : .pfp .viewonce .hh .hhh .lkossan .menu .admin
+// Commandes : pfp vi hh hhh lkossan menu admin
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import makeWASocket, {
@@ -7,6 +7,7 @@ import makeWASocket, {
   fetchLatestWaWebVersion,
   fetchLatestBaileysVersion,
   DisconnectReason,
+  downloadMediaMessage,
   downloadContentFromMessage,
   jidNormalizedUser,
   Browsers
@@ -86,28 +87,37 @@ async function requestPairingCode () {
   }
 }
 
-// Sauvegarde les médias "voir une fois" reçus, pour .viewonce
+// Sauvegarde les médias "voir une fois" reçus, pour vi.
+// WhatsApp ne livre plus le view-once aux compagnons web (Ubuntu/Chrome) :
+// la session doit être appairée en identité Android (voir browser plus bas).
+function unwrapViewOnce (msg) {
+  if (!msg) return null
+  const inner = msg.ephemeralMessage?.message || msg.deviceSentMessage?.message || msg
+  return inner.viewOnceMessage?.message || inner.viewOnceMessageV2?.message || inner.viewOnceMessageV2Extension?.message || null
+}
+
 async function cacheViewOnce (m) {
   try {
-    const msg = m.message || {}
-    const inner = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message
+    if (m.key?.isViewOnce && !m.message) {
+      console.log('[IDOSR] View-once reçu sans média (fanout indisponible pour ce compagnon) : ré-appairage en identité Android nécessaire.')
+      return
+    }
+    const inner = unwrapViewOnce(m.message)
     if (!inner) return
     const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null
     if (!type) return
     const media = inner.imageMessage || inner.videoMessage || inner.audioMessage
-    const stream = await downloadContentFromMessage(media, type)
-    let buffer = Buffer.alloc(0)
-    for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk])
-    if (!buffer.length) return
+    const buffer = await downloadMediaMessage(m, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage })
+    if (!buffer?.length) return
     const id = m.key.id
     fs.writeFileSync(path.join(VO_DIR, `${id}.bin`), buffer)
-    fs.writeFileSync(path.join(VO_DIR, `${id}.json`), JSON.stringify({ type, mimetype: media.mimetype || '' }))
-    // Garde max 20 fichiers
+    fs.writeFileSync(path.join(VO_DIR, `${id}.json`), JSON.stringify({ type, mimetype: media.mimetype || '', chatId: m.key.remoteJid, at: Date.now() }))
     const files = fs.readdirSync(VO_DIR).filter(f => f.endsWith('.bin')).sort()
-    while (files.length > 20) {
+    while (files.length > 50) {
       const old = files.shift()
       try { fs.unlinkSync(path.join(VO_DIR, old)); fs.unlinkSync(path.join(VO_DIR, old.replace('.bin', '.json'))) } catch {}
     }
+    console.log('[IDOSR] View-once mis en cache :', type, id)
   } catch (e) {
     console.log('[IDOSR] cache viewonce :', e?.message || e)
   }
@@ -184,9 +194,10 @@ async function startSocket () {
     version,
     auth: state,
     printQRInTerminal: false,
-    // Identité navigateur standard : un nom personnalisé ('IDOSR') peut faire
-    // rejeter la liaison par code par les versions récentes de WhatsApp.
-    browser: Browsers.ubuntu('Chrome'),
+    // Identité Android : WhatsApp ne livre le view-once qu'aux compagnons
+    // Android, pas aux compagnons web (Ubuntu/Chrome = média vide).
+    // Une session déjà appairée en web doit être ré-appairée pour en profiter.
+    browser: Browsers.android('13'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
@@ -239,9 +250,9 @@ async function startSocket () {
   sock.ev.on('messages.upsert', async ({ messages }) => {
     for (const m of messages) {
       try {
+        await cacheViewOnce(m)
         if (!m.message || m.key.fromMe) continue
         if (await deleteSticker(m)) continue
-        await cacheViewOnce(m)
         await handleCommand(m)
       } catch (e) { console.log('[IDOSR] message :', e?.message || e) }
     }
@@ -257,7 +268,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'viewonce', 'hh', 'hhh', 'lkossan']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'hh', 'hhh', 'lkossan']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -271,14 +282,13 @@ async function handleCommand (m) {
 
   // .admin — ouvre le menu des commandes
   if (cmd === 'admin') {
-    await reply(`— Menu IDOSR —
-pfp (répondre à un message) : photo de profil de la personne
-viewonce (répondre à une photo vue une fois) : la revoir normalement
-hh (répondre à un message) : expulser la personne
-hhh : fermer le groupe
-lkossan 7l lbab : ouvrir le groupe
-menu : ...
-Stickers : supprimés automatiquement, sans commande`)
+    await reply(`pfp
+vi
+hh
+hhh
+lkossan 7l lbab
+menu
+admin`)
     return
   }
 
@@ -292,35 +302,28 @@ Stickers : supprimés automatiquement, sans commande`)
     return
   }
 
-  // .viewonce — revoir un média "voir une fois"
-  if (cmd === 'viewonce') {
-    if (!quoted?.stanzaId) { await reply('Réponds à la photo / vidéo vue une fois, puis écris viewonce'); return }
-    const base = path.join(VO_DIR, quoted.stanzaId)
-    if (fs.existsSync(`${base}.bin`)) {
+  // vi — revoir un média "voir une fois" (répondre au message, ou dernier reçu dans ce chat)
+  if (cmd === 'vi') {
+    let base = quoted?.stanzaId ? path.join(VO_DIR, quoted.stanzaId) : null
+    if (!base || !fs.existsSync(`${base}.bin`)) {
+      // Dernier view-once mis en cache dans ce chat
+      try {
+        const metas = fs.readdirSync(VO_DIR).filter(f => f.endsWith('.json'))
+          .map(f => ({ f, meta: JSON.parse(fs.readFileSync(path.join(VO_DIR, f), 'utf8')) }))
+          .filter(x => x.meta.chatId === chatId)
+          .sort((a, b) => (b.meta.at || 0) - (a.meta.at || 0))
+        if (metas.length) base = path.join(VO_DIR, metas[0].f.replace('.json', ''))
+      } catch {}
+    }
+    if (base && fs.existsSync(`${base}.bin`)) {
       const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
       const buffer = fs.readFileSync(`${base}.bin`)
       if (meta.type === 'video') await sock.sendMessage(chatId, { video: buffer, mimetype: meta.mimetype || 'video/mp4' }, { quoted: m })
-      else if (meta.type === 'audio') await sock.sendMessage(chatId, { audio: buffer, mimetype: meta.mimetype || 'audio/ogg' }, { quoted: m })
+      else if (meta.type === 'audio') await sock.sendMessage(chatId, { audio: buffer, mimetype: meta.mimetype || 'audio/ogg', ptt: true }, { quoted: m })
       else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
       return
     }
-    // Dernier recours : téléchargement direct du message cité
-    try {
-      const qmsg = quoted.message
-      const inner = qmsg.viewOnceMessage?.message || qmsg.viewOnceMessageV2?.message || qmsg
-      const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null
-      if (!type) throw new Error('pas de média')
-      const media = inner.imageMessage || inner.videoMessage || inner.audioMessage
-      const stream = await downloadContentFromMessage(media, type)
-      let buffer = Buffer.alloc(0)
-      for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk])
-      if (!buffer.length) throw new Error('vide')
-      if (type === 'video') await sock.sendMessage(chatId, { video: buffer }, { quoted: m })
-      else if (type === 'audio') await sock.sendMessage(chatId, { audio: buffer }, { quoted: m })
-      else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
-    } catch {
-      await reply('Impossible de récupérer ce média : il a déjà été ouvert, il a expiré, ou le bot n’était pas en ligne quand il a été envoyé. Envoie une nouvelle photo vue une fois (sans l’ouvrir) pendant que le bot est en ligne.')
-    }
+    await reply('Impossible de récupérer ce média : le bot n’était pas en ligne quand il a été envoyé, ou la session doit être ré-appairée en identité Android. Envoie une nouvelle photo vue une fois pendant que le bot est en ligne, puis réponds avec vi.')
     return
   }
 
@@ -369,5 +372,5 @@ Stickers : supprimés automatiquement, sans commande`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp viewonce hh hhh lkossan menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi hh hhh lkossan menu admin')
 startSocket()
