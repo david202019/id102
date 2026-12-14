@@ -26,14 +26,26 @@ fs.mkdirSync(VO_DIR, { recursive: true })
 const digitsOf = (jid = '') => String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
 const isOwnerJid = (jid = '') => (global.owner || []).includes(digitsOf(jid))
 
-// Le propriétaire peut arriver en @lid : on retrouve son numéro via les métadonnées du groupe
-async function isOwnerInChat (chatId, sender, isGroup) {
-  if (isOwnerJid(sender)) return true
+// Le propriétaire peut arriver en @lid : on retrouve son numéro via les
+// JID alternatifs du message, le mapping LID de Baileys, ou le groupe.
+async function isOwnerInChat (chatId, sender, isGroup, m) {
+  const candidates = [sender, m?.key?.participantAlt, m?.key?.remoteJidAlt, m?.key?.participant, m?.key?.remoteJid].filter(Boolean)
+  if (candidates.some(isOwnerJid)) return true
+  try {
+    const lidMapping = sock?.signalRepository?.lidMapping
+    if (lidMapping?.getPNForLID) {
+      for (const c of candidates.filter(c => String(c).endsWith('@lid'))) {
+        const pn = await lidMapping.getPNForLID(c)
+        if (pn && isOwnerJid(pn)) return true
+      }
+    }
+  } catch {}
   if (!isGroup) return false
   try {
     const meta = await sock.groupMetadata(chatId)
-    const p = (meta.participants || []).find(x => digitsOf(x.id) === digitsOf(sender) || digitsOf(x.lid || '') === digitsOf(sender))
-    return !!p && isOwnerJid(p.phoneNumber || '')
+    const senderDigits = candidates.map(digitsOf)
+    const p = (meta.participants || []).find(x => [x.id, x.jid, x.lid, x.phoneNumber].filter(Boolean).some(id => senderDigits.includes(digitsOf(id))))
+    return !!p && [p.id, p.jid, p.phoneNumber].filter(Boolean).some(isOwnerJid)
   } catch { return false }
 }
 
@@ -190,7 +202,7 @@ async function handleSessionInvalid () {
 async function startSocket () {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION)
   const version = await getVersion()
-  console.log('[IDOSR] Identité :', state.creds?.registered ? 'Android (view-once)' : 'Web (appairage)')
+  console.log('[IDOSR] Identité :', (state.creds?.registered || process.argv.includes('android')) ? 'Android (view-once)' : 'Web (appairage)')
   sock = makeWASocket({
     version,
     auth: state,
@@ -199,7 +211,7 @@ async function startSocket () {
     // Android : bad-request), puis reconnexion en identité Android une fois
     // la session enregistrée : WhatsApp ne livre le view-once qu'aux
     // compagnons Android, pas aux compagnons web (média vide).
-    browser: state.creds?.registered ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
+    browser: (state.creds?.registered || process.argv.includes('android')) ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
@@ -274,7 +286,7 @@ async function handleCommand (m) {
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
-  const owner = await isOwnerInChat(chatId, sender, isGroup)
+  const owner = await isOwnerInChat(chatId, sender, isGroup, m)
 
   // .menu — tout le monde : message exact demandé
   if (cmd === 'menu') {
