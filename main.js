@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm adm SAM SSAM
+// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm adm SAM SSAM w9
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import { admAudio } from './media-adm.js'
@@ -503,20 +503,21 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
   const owner = await isOwnerInChat(chatId, sender, isGroup, m)
-  // Confirmation d'exécution : réaction 🚩 sur le message de la commande
-  // et réponse « حاضر يا سيدي », sans expliquer ce qui a été fait.
+  // Confirmation d'exécution : réaction 🆔 sur le message de la commande
+  // et réponse « 1️⃣0️⃣2️⃣ », sans expliquer ce qui a été fait.
+  // (WhatsApp n'accepte qu'un seul emoji par réaction.)
   // VC et rm : réaction ✔️ seulement, sans réponse.
   const ack = async () => {
-    try { await sock.sendMessage(chatId, { react: { text: '🚩', key: m.key } }) } catch {}
-    await reply('حاضر يا سيدي')
+    try { await sock.sendMessage(chatId, { react: { text: '🆔', key: m.key } }) } catch {}
+    await reply('1️⃣0️⃣2️⃣')
   }
   const reactOnly = async () => {
-    try { await sock.sendMessage(chatId, { react: { text: '🚩', key: m.key } }) } catch {}
+    try { await sock.sendMessage(chatId, { react: { text: '🆔', key: m.key } }) } catch {}
   }
   const reactCheck = async () => {
     try { await sock.sendMessage(chatId, { react: { text: '✔️', key: m.key } }) } catch {}
@@ -545,6 +546,7 @@ rm
 adm
 SAM
 SSAM
+w9
 menu
 admin`)
     return
@@ -714,6 +716,26 @@ admin`)
     return
   }
 
+  // w9 — taguer tout le groupe en caché : le message ne montre aucun @,
+  // mais tous les membres reçoivent la mention.
+  if (cmd === 'w9') {
+    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!owner && !await isGroupAdmin(chatId, sender)) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    try {
+      const meta = await sock.groupMetadata(chatId)
+      const mentions = (meta.participants || []).map(p => p.id).filter(Boolean)
+      await reactOnly()
+      await sock.sendMessage(chatId, { text: '🆔1️⃣0️⃣2️⃣', mentions }, { quoted: m })
+    } catch (e) {
+      console.log('[IDOSR] w9 :', e?.message || e)
+      await reply('Impossible de taguer le groupe.')
+    }
+    return
+  }
+
   // Les commandes suivantes : groupe uniquement, admins + propriétaire uniquement
   const needAdmin = async () => {
     if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return false }
@@ -758,7 +780,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
