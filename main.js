@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm adm SAM SSAM w9
+// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm adm SAM SSAM w9 ndlt
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import { admAudio } from './media-adm.js'
@@ -26,9 +26,12 @@ const SESSION = global.sessionFolder || 'id102Session'
 const VO_DIR = './tmp/viewonce'
 const STK_DIR = './tmp/stickers'
 const MSG_DIR = './tmp/messages'
+const AD_DIR = './tmp/antidelete'
 const FALLBACK_WA_VERSION = [2, 3000, 1058389374]
 fs.mkdirSync(VO_DIR, { recursive: true })
 fs.mkdirSync(STK_DIR, { recursive: true })
+fs.mkdirSync(MSG_DIR, { recursive: true })
+fs.mkdirSync(AD_DIR, { recursive: true })
 fs.mkdirSync(MSG_DIR, { recursive: true })
 
 const digitsOf = (jid = '') => String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
@@ -205,6 +208,7 @@ async function cacheSticker (m) {
 async function deleteSticker (m) {
   if (!isSticker(m)) return false
   await cacheSticker(m)
+  markBotDeleted(m.key.id)
   try {
     await sock.sendMessage(m.key.remoteJid, { delete: m.key })
     console.log('[IDOSR] Sticker supprimé automatiquement dans', m.key.remoteJid)
@@ -300,6 +304,113 @@ function setSam (chatId, on) {
   try { fs.writeFileSync(SAM_FILE, JSON.stringify(samGroups)) } catch {}
 }
 
+// Mode ndlt (anti-suppression) : WhatsApp ne permet pas d'empêcher un
+// expéditeur d'effacer son message pour tout le monde. Le bot garde donc
+// une copie des messages reçus pendant que ndlt est actif, et renvoie le
+// contenu dès que l'expéditeur tente de l'effacer. ndlt bascule on/off.
+const NDLT_FILE = './tmp/ndlt.json'
+let ndltChats = {}
+try { ndltChats = JSON.parse(fs.readFileSync(NDLT_FILE, 'utf8')) } catch {}
+function setNdlt (chatId, on) {
+  if (on) ndltChats[chatId] = true
+  else delete ndltChats[chatId]
+  try { fs.writeFileSync(NDLT_FILE, JSON.stringify(ndltChats)) } catch {}
+}
+// Messages effacés par le bot lui-même (stickers, SAM, VC, rm) : ne pas les renvoyer.
+const botDeletedIds = new Set()
+function markBotDeleted (id) {
+  if (!id) return
+  botDeletedIds.add(id)
+  if (botDeletedIds.size > 5000) botDeletedIds.delete(botDeletedIds.values().next().value)
+}
+
+async function cacheAntiDelete (m) {
+  try {
+    if (!ndltChats[m.key.remoteJid] || m.key.fromMe || !m.message) return
+    if (m.message.protocolMessage) return
+    const msg = m.message.ephemeralMessage?.message || m.message.viewOnceMessage?.message ||
+      m.message.viewOnceMessageV2?.message || m.message.documentWithCaptionMessage?.message || m.message
+    const id = m.key.id
+    const base = path.join(AD_DIR, id)
+    const meta = {
+      chatId: m.key.remoteJid,
+      sender: m.key.participant || m.key.remoteJid,
+      at: Date.now(),
+      text: msg.conversation || msg.extendedTextMessage?.text || '',
+      caption: '',
+      type: 'text',
+      mimetype: '',
+      fileName: ''
+    }
+    const mediaTypes = [
+      ['imageMessage', 'image'], ['videoMessage', 'video'], ['audioMessage', 'audio'],
+      ['stickerMessage', 'sticker'], ['documentMessage', 'document']
+    ]
+    const sticker = extractSticker(m.message)
+    if (sticker?.mediaKey) {
+      meta.type = 'sticker'
+      meta.mimetype = sticker.mimetype || 'image/webp'
+      fs.writeFileSync(`${base}.bin`, await downloadToBuffer(sticker, 'sticker'))
+    } else {
+      for (const [field, type] of mediaTypes) {
+        const media = msg[field]
+        if (media?.mediaKey) {
+          meta.type = type
+          meta.mimetype = media.mimetype || ''
+          meta.caption = media.caption || ''
+          meta.fileName = media.fileName || ''
+          fs.writeFileSync(`${base}.bin`, await downloadToBuffer(media, type))
+          break
+        }
+      }
+    }
+    if (meta.type === 'text' && !meta.text) return
+    fs.writeFileSync(`${base}.json`, JSON.stringify(meta))
+    const files = fs.readdirSync(AD_DIR).filter(f => f.endsWith('.json')).sort()
+    while (files.length > 300) {
+      const old = files.shift()
+      for (const ext of ['.json', '.bin']) {
+        try { fs.unlinkSync(path.join(AD_DIR, old.replace('.json', ext))) } catch {}
+      }
+    }
+  } catch (e) { console.log('[IDOSR] cache ndlt :', e?.message || e) }
+}
+
+async function repostDeleted (chatId, deletedId) {
+  try {
+    if (!ndltChats[chatId] || botDeletedIds.has(deletedId)) return
+    const base = path.join(AD_DIR, deletedId)
+    if (!fs.existsSync(`${base}.json`)) return
+    const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
+    if (meta.chatId !== chatId) return
+    const sender = meta.sender
+    const mention = `@${digitsOf(sender)}`
+    const buffer = fs.existsSync(`${base}.bin`) ? fs.readFileSync(`${base}.bin`) : null
+    if (meta.type === 'text' || !buffer) {
+      await sock.sendMessage(chatId, { text: `${mention}\n${meta.text || meta.caption || ''}`, mentions: [sender] })
+    } else if (meta.type === 'image') {
+      await sock.sendMessage(chatId, { image: buffer, caption: `${mention}\n${meta.caption || ''}`.trim(), mentions: [sender] })
+    } else if (meta.type === 'video') {
+      await sock.sendMessage(chatId, { video: buffer, mimetype: meta.mimetype || 'video/mp4', caption: `${mention}\n${meta.caption || ''}`.trim(), mentions: [sender] })
+    } else if (meta.type === 'audio') {
+      await sock.sendMessage(chatId, { text: mention, mentions: [sender] })
+      await sock.sendMessage(chatId, { audio: buffer, mimetype: meta.mimetype || 'audio/ogg; codecs=opus', ptt: true })
+    } else if (meta.type === 'sticker') {
+      await sock.sendMessage(chatId, { text: mention, mentions: [sender] })
+      await sock.sendMessage(chatId, { sticker: buffer })
+    } else if (meta.type === 'document') {
+      await sock.sendMessage(chatId, {
+        document: buffer,
+        mimetype: meta.mimetype || 'application/octet-stream',
+        fileName: meta.fileName || 'document',
+        caption: `${mention}\n${meta.caption || ''}`.trim(),
+        mentions: [sender]
+      })
+    }
+    console.log('[IDOSR] ndlt : message effacé renvoyé dans', chatId)
+  } catch (e) { console.log('[IDOSR] ndlt renvoi :', e?.message || e) }
+}
+
 const msgCacheFile = (chatId) => path.join(MSG_DIR, `${String(chatId).replace(/[^a-zA-Z0-9]/g, '_')}.json`)
 
 function documentInfo (msg) {
@@ -348,6 +459,7 @@ async function wipeChat (chatId) {  const file = msgCacheFile(chatId)
   let failed = 0
   for (const entry of entries) {
     if (isKeptDocument(entry)) { kept.push(entry); continue }
+    markBotDeleted(entry.id)
     try {
       await sock.sendMessage(chatId, {
         delete: {
@@ -473,7 +585,14 @@ async function startSocket () {
   sock.ev.on('messages.upsert', async ({ messages }) => {
     for (const m of messages) {
       try {
+        // ndlt : l'expéditeur efface son message pour tout le monde
+        const proto = m.message?.protocolMessage
+        if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
+          await repostDeleted(m.key.remoteJid, proto.key.id)
+          continue
+        }
         cacheMessageKey(m)
+        await cacheAntiDelete(m)
         await cacheViewOnce(m)
         if (!m.message || m.key.fromMe) continue
         // Mode SAM actif dans ce groupe : tout message/sticker est effacé
@@ -483,6 +602,7 @@ async function startSocket () {
           const c = (t.startsWith(global.prefix) ? t.slice(1).trim() : t).split(/\s+/)[0]?.toLowerCase()
           if (c !== 'ssam') {
             await cacheSticker(m)
+            markBotDeleted(m.key.id)
             try { await sock.sendMessage(m.key.remoteJid, { delete: m.key }) } catch {}
             continue
           }
@@ -503,7 +623,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -547,6 +667,7 @@ adm
 SAM
 SSAM
 w9
+ndlt
 menu
 admin`)
     return
@@ -645,6 +766,7 @@ admin`)
       await reply('Je dois être admin du groupe pour effacer le message de quelqu’un d’autre.')
       return
     }
+    markBotDeleted(quoted.stanzaId)
     try {
       await sock.sendMessage(chatId, {
         delete: {
@@ -736,6 +858,18 @@ admin`)
     return
   }
 
+  // ndlt — basculer l'anti-suppression dans ce chat : tout message,
+  // photo ou sticker effacé par son expéditeur est renvoyé par le bot.
+  if (cmd === 'ndlt') {
+    if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    setNdlt(chatId, !ndltChats[chatId])
+    await ack()
+    return
+  }
+
   // Les commandes suivantes : groupe uniquement, admins + propriétaire uniquement
   const needAdmin = async () => {
     if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return false }
@@ -780,7 +914,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).

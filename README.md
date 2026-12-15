@@ -18,6 +18,7 @@ adm
 SAM
 SSAM
 w9
+ndlt
 menu
 admin
 
@@ -52,6 +53,13 @@ gardé sur disque et survit aux redémarrages.
 w9 tague tout le groupe en caché : le message envoyé ne montre aucun @,
 mais tous les membres reçoivent la mention.
 Propriétaire ou admin du groupe uniquement.
+
+ndlt bascule l'anti-suppression dans le chat : WhatsApp ne permet pas
+d'empêcher un expéditeur d'effacer son message pour tout le monde, donc
+le bot garde une copie des messages, photos et stickers reçus pendant
+que ndlt est actif et renvoie le contenu dès qu'il est effacé.
+Propriétaire ou admin du groupe uniquement. Les messages reçus avant
+l'activation ne sont pas en cache.
 
 Les stickers sont supprimés automatiquement, sans commande.
 Le bot doit être **admin du groupe** pour bn8, FRG, OVG et la suppression des stickers.
