@@ -645,7 +645,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'ggl', 'ggl5']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -691,6 +691,8 @@ ndlt
 sdlt
 play
 m3
+ggl
+ggl5
 menu
 admin`)
     return
@@ -1055,6 +1057,45 @@ admin`)
     return
   }
 
+  // ggl <recherche> — résultats détaillés ; ggl5 <recherche> — résumé
+  // court, les étapes/points seulement. Recherche DuckDuckGo, sans clé.
+  if (cmd === 'ggl' || cmd === 'ggl5') {
+    const query = text.trim().split(/\s+/).slice(1).join(' ')
+    if (!query) {
+      await reply(`Utilisation : ${cmd} <recherche>`)
+      return
+    }
+    let results = []
+    try {
+      const res = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Android 15; Mobile) AppleWebKit/537.36 Chrome/120 Safari/537.36' }
+      })
+      const html = await res.text()
+      const clean = s => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
+      const links = [...html.matchAll(/<a[^>]+class='result-link'[^>]+href="([^"]+)"[^>]*>(.*?)<\/a>/gs)]
+      const snippets = [...html.matchAll(/<td class='result-snippet'>(.*?)<\/td>/gs)]
+      results = links.slice(0, 5).map((m, i) => {
+        let link = m[1]
+        const uddg = link.match(/uddg=([^&]+)/)
+        if (uddg) link = decodeURIComponent(uddg[1])
+        return { title: clean(m[2]), link, snippet: clean(snippets[i]?.[1] || '') }
+      })
+    } catch (e) {
+      console.log('[IDOSR] ggl :', e.message)
+    }
+    if (!results.length) {
+      await reply("Aucun résultat pour cette recherche.")
+      return
+    }
+    if (cmd === 'ggl5') {
+      await reply(results.map((r, i) => `${i + 1}. ${r.title}`).join('\n'))
+    } else {
+      await reply(results.map((r, i) => `${i + 1}. *${r.title}*\n${r.snippet}\n${r.link}`).join('\n\n'))
+    }
+    await ack()
+    return
+  }
+
   // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
@@ -1111,7 +1152,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 ggl ggl5 menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
