@@ -384,7 +384,7 @@ async function repostDeleted (chatId, deletedId) {
     const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
     if (meta.chatId !== chatId) return
     const sender = meta.sender
-    const phrase = meta.repost ? 'هانا رجعتها زعما نتا ادمن صافي مقود؟ ههه' : 'مسحتيه هانا رجعتو ههه'
+    const phrase = meta.repost ? 'يسحابلك غير حيت نتا ادمن راك مسحتيها؟ هانا رجعتها يلاه مسحها هههه نتا تمسح ونا نرجع تا تخرا لك 🥸' : 'مسحتيه هانا رجعتو ههه'
     const mention = `@${digitsOf(sender)} ${phrase}`
     const buffer = fs.existsSync(`${base}.bin`) ? fs.readFileSync(`${base}.bin`) : null
     let sent = null
