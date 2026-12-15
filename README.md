@@ -73,9 +73,9 @@ Les stickers sont supprimés automatiquement. Exécution confirmée par réactio
 | **Systèmes & Réseaux** | TCP/IP · VLAN · OSPF · DHCP/DNS · Cisco · Packet Tracer / GNS3 |
 | **Linux / Windows** | Fedora · Apache · Samba · Active Directory (bases) |
 | **Virtualisation** | VMware Workstation · VirtualBox · Kali / Fedora VM |
-| **Cybersécurité** | Kali Linux · sécurité réseau & système |
+| **Cybersécurité** | Kali Linux · pentest · sécurité réseau, système & web |
 | **Dev & IA** | JavaScript · Python · Bash · HTML/CSS · API · IA |
-| **Outils** | GitHub · Netlify · Supabase · Termux |
+| **Outils & Cloud** | GitHub · Vercel · Netlify · Render · Cloudflare · Supabase · Termux |
 
 > Cisco CCNA 200-301 · Introduction to Cybersecurity · AI for Beginners
 
@@ -87,7 +87,7 @@ Les stickers sont supprimés automatiquement. Exécution confirmée par réactio
 
 ## 🛠️ Stack
 
-`Node.js` · `Baileys` · `yt-dlp` · `gallery-dl` · `ffmpeg`
+`Node.js` · `JavaScript` · `Python` · `Bash` · `HTML/CSS` · `Baileys` · `yt-dlp` · `gallery-dl` · `ffmpeg` · `Git` · `Linux` · `Cisco`
 
 ---
 
