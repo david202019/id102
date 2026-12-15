@@ -384,7 +384,7 @@ async function repostDeleted (chatId, deletedId) {
     const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
     if (meta.chatId !== chatId) return
     const sender = meta.sender
-    const mention = `@${digitsOf(sender)}`
+    const mention = `@${digitsOf(sender)} مسحتيه هانا رجعتو ههه`
     const buffer = fs.existsSync(`${base}.bin`) ? fs.readFileSync(`${base}.bin`) : null
     if (meta.type === 'text' || !buffer) {
       await sock.sendMessage(chatId, { text: `${mention}\n${meta.text || meta.caption || ''}`, mentions: [sender] })
@@ -636,13 +636,11 @@ async function handleCommand (m) {
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
   const owner = await isOwnerInChat(chatId, sender, isGroup, m)
-  // Confirmation d'exécution : réaction 🆔 sur le message de la commande
-  // et réponse « 1️⃣0️⃣2️⃣ », sans expliquer ce qui a été fait.
-  // (WhatsApp n'accepte qu'un seul emoji par réaction.)
-  // VC et rm : réaction ✔️ seulement, sans réponse.
+  // Confirmation d'exécution : réaction 🆔 seulement sur le message de
+  // la commande, sans réponse et sans expliquer ce qui a été fait.
+  // VC et rm : réaction ✔️ seulement.
   const ack = async () => {
     try { await sock.sendMessage(chatId, { react: { text: '🆔', key: m.key } }) } catch {}
-    await reply('1️⃣0️⃣2️⃣')
   }
   const reactOnly = async () => {
     try { await sock.sendMessage(chatId, { react: { text: '🆔', key: m.key } }) } catch {}

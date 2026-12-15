@@ -28,8 +28,8 @@ son, en vidéo. La conversion utilise ffmpeg dans Termux
 (`pkg install ffmpeg` une fois).
 
 Quand une commande est exécutée, le bot réagit 🆔 au message de la
-commande et répond « 1️⃣0️⃣2️⃣ », sans expliquer ce qu'il a fait.
-Pour VC et rm, il réagit seulement ✔️, sans réponse.
+commande, sans réponse et sans expliquer ce qu'il a fait.
+Pour VC et rm, il réagit seulement ✔️.
 
 VC efface tout le chat pour tout le monde, sauf les fichiers PDF et PPTX.
 Propriétaire ou admin du groupe uniquement, et le bot doit être admin du
@@ -56,8 +56,9 @@ Propriétaire ou admin du groupe uniquement.
 
 ndlt bascule l'anti-suppression dans le chat : WhatsApp ne permet pas
 d'empêcher un expéditeur d'effacer son message pour tout le monde, donc
-le bot garde une copie des messages, photos et stickers reçus pendant
-que ndlt est actif et renvoie le contenu dès qu'il est effacé.
+le bot garde une copie des messages, photos, vidéos, audios et stickers
+reçus pendant que ndlt est actif et renvoie le contenu dès qu'il est
+effacé, en taguant l'expéditeur avec « مسحتيه هانا رجعتو ههه ».
 Propriétaire ou admin du groupe uniquement. Les messages reçus avant
 l'activation ne sont pas en cache.
 
