@@ -24,7 +24,7 @@
 ```bash
 pkg install -y git nodejs ffmpeg yt-dlp python
 pip install gallery-dl
-git clone https://github.com/david202019/id102
+git clone مزال مغاديش نعرض البوت
 cd id102
 npm install
 termux-wake-lock
