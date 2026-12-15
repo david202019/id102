@@ -461,7 +461,7 @@ function cacheMessageKey (m) {
   } catch (e) { console.log('[IDOSR] cache message :', e?.message || e) }
 }
 
-async function wipeChat (chatId) {  const file = msgCacheFile(chatId)
+async function wipeChat (chatId, onlyOwn = false) {  const file = msgCacheFile(chatId)
   let entries = []
   try { entries = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
   const kept = []
@@ -469,6 +469,8 @@ async function wipeChat (chatId) {  const file = msgCacheFile(chatId)
   let failed = 0
   for (const entry of entries) {
     if (isKeptDocument(entry)) { kept.push(entry); continue }
+    // Bot non-admin : WhatsApp ne laisse effacer que ses propres messages.
+    if (onlyOwn && !entry.fromMe) { kept.push(entry); continue }
     markBotDeleted(entry.id)
     try {
       await sock.sendMessage(chatId, {
@@ -778,12 +780,11 @@ admin`)
       await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
-    if (isGroup && !await isBotAdmin(chatId)) {
-      await reply('Je dois être admin du groupe pour effacer les messages des autres.')
-      return
-    }
+    // Même si ni le propriétaire ni le bot ne sont admins du groupe, VC
+    // efface les messages du bot lui-même pour tout le monde.
+    const onlyOwn = isGroup && !await isBotAdmin(chatId)
     await reactCheck()
-    const result = await wipeChat(chatId)
+    const result = await wipeChat(chatId, onlyOwn)
     if (!result.total) {
       await reply('Aucun message en cache dans ce chat : VC ne peut effacer que les messages reçus pendant que le bot tournait.')
       return
