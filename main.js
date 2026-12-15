@@ -67,6 +67,7 @@ let pairingPrinted = false
 let awaitingCode = false
 let sessionInvalidated = false
 let hadValidSession = false
+const geminiLastUseBySender = new Map()
 
 async function getVersion () {
   // La version récupérée peut être périmée (isLatest=false) quand le réseau
@@ -1105,7 +1106,7 @@ admin`)
   // ggl <recherche> — résultats détaillés ; ggl5 <recherche> — résumé
   // court, les étapes/points seulement. Recherche DuckDuckGo, sans clé.
   if (cmd === 'ggl' || cmd === 'ggl5') {
-    const query = text.trim().split(/\s+/).slice(1).join(' ')
+    const query = text.trim().split(/\s+/).slice(1).join(' ').slice(0, 300)
     if (!query) {
       await reply(`Utilisation : ${cmd} <recherche>`)
       return
@@ -1115,36 +1116,6 @@ admin`)
       .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"').replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, ' ').trim()
     const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 'Accept-Language': 'ar,fr,en;q=0.9' }
-    // 0) Gemini avec recherche Google, si une clé gratuite est dans
-    // gemini-key.txt (fichier local du téléphone, jamais sur GitHub).
-    // ggl = réponse détaillée, ggl5 = étapes seulement, dans la langue
-    // et le dialecte de la question.
-    const geminiKey = fs.existsSync('./gemini-key.txt') ? fs.readFileSync('./gemini-key.txt', 'utf8').trim() : ''
-    if (geminiKey) {
-      try {
-        const prompt = cmd === 'ggl5'
-          ? `Réponds dans la même langue et le même dialecte que la question, uniquement avec les étapes ou points essentiels, numérotés, sans explication. Question : ${query}`
-          : `Cherche sur le web et réponds en détail, étape par étape avec l'explication de chaque étape, dans la même langue et le même dialecte que la question. Question : ${query}`
-        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            tools: [{ google_search: {} }]
-          })
-        })
-        const data = await res.json()
-        const answer = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim()
-        if (answer) {
-          await reply(answer)
-          await ack()
-          return
-        }
-        console.log('[IDOSR] ggl gemini :', JSON.stringify(data?.error || data).slice(0, 200))
-      } catch (e) {
-        console.log('[IDOSR] ggl gemini :', e.message)
-      }
-    }
     // 1) Brave Search : résultats web pertinents, toutes les langues.
     try {
       const res = await fetch(`https://search.brave.com/search?q=${encodeURIComponent(query)}&source=web`, { headers: UA })
@@ -1210,6 +1181,40 @@ admin`)
     if (!results.length) {
       await reply("Aucun résultat pour cette recherche.")
       return
+    }
+    // Gemini gratuit : il résume les résultats web ci-dessus, sans l'outil
+    // Google Search (payant/billing sur les modèles Gemini 3+). La clé reste
+    // dans gemini-key.txt sur le téléphone, jamais sur GitHub. Cooldown par
+    // personne pour que le groupe ne vide pas le quota gratuit d'un coup.
+    const geminiKey = fs.existsSync('./gemini-key.txt') ? fs.readFileSync('./gemini-key.txt', 'utf8').trim() : ''
+    const lastGeminiUse = geminiLastUseBySender.get(sender) || 0
+    if (geminiKey && Date.now() - lastGeminiUse >= 15000) {
+      geminiLastUseBySender.set(sender, Date.now())
+      try {
+        const sources = results.map((r, i) => `[${i + 1}] ${r.title}\n${r.snippet}\n${r.link}`).join('\n\n')
+        const prompt = cmd === 'ggl5'
+          ? `Réponds dans la même langue et le même dialecte que la question, uniquement avec les étapes ou points essentiels, numérotés, sans explication. Utilise seulement les sources ci-dessous et cite-les comme [1], [2]. Si elles ne suffisent pas, dis-le en une phrase.\n\nQuestion : ${query}\n\nSources :\n${sources}`
+          : `Réponds en détail, étape par étape avec l'explication de chaque étape, dans la même langue et le même dialecte que la question. Utilise seulement les sources ci-dessous et cite-les comme [1], [2]. Si elles ne suffisent pas, dis-le clairement au lieu d'inventer.\n\nQuestion : ${query}\n\nSources :\n${sources}`
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { maxOutputTokens: cmd === 'ggl5' ? 500 : 1200 }
+          })
+        })
+        const data = await res.json()
+        const answer = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim()
+        if (answer) {
+          const links = cmd === 'ggl' ? `\n\nSources :\n${results.map((r, i) => `[${i + 1}] ${r.link}`).join('\n')}` : ''
+          await reply(answer + links)
+          await ack()
+          return
+        }
+        console.log('[IDOSR] ggl gemini :', JSON.stringify(data?.error || data).slice(0, 200))
+      } catch (e) {
+        console.log('[IDOSR] ggl gemini :', e.message)
+      }
     }
     if (cmd === 'ggl5') {
       await reply(results.map((r, i) => `${i + 1}. ${r.title}`).join('\n'))
