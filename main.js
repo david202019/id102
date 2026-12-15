@@ -985,17 +985,25 @@ admin`)
       return
     }
     try {
-      // WhatsApp lit le mp4 : un webm/mkv/mov téléchargé est remuxé en mp4.
-      if (/\.(webm|mkv|mov)$/i.test(file)) {
-        const mp4 = `${outBase}.mp4`
+      // WhatsApp ne lit que le H.264/AAC : Instagram sert souvent du HEVC,
+      // qui arrive illisible (« something is wrong with the video file »).
+      // Toute vidéo téléchargée est donc ré-encodée en mp4 H.264/AAC.
+      if (!/\.(jpe?g|png|webp)$/i.test(file)) {
+        const mp4 = `${outBase}-wa.mp4`
         try {
-          await execFileAsync('ffmpeg', ['-y', '-i', file, '-c', 'copy', mp4], { timeout: 120000 })
+          await execFileAsync('ffmpeg', [
+            '-y', '-i', file,
+            '-vf', "scale='min(720,iw)':-2",
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+            '-c:a', 'aac', '-b:a', '128k',
+            '-movflags', '+faststart', mp4
+          ], { timeout: 300000 })
           if (fs.existsSync(mp4) && fs.statSync(mp4).size > 0) {
             try { fs.unlinkSync(file) } catch {}
             file = mp4
           }
         } catch (e) {
-          console.log('[IDOSR] play remux :', e.message)
+          console.log('[IDOSR] play transcode :', e.message)
         }
       }
       const buffer = fs.readFileSync(file)
@@ -1130,8 +1138,12 @@ admin`)
       const meta = await sock.groupMetadata(chatId)
       const botDigits = digitsOf(sock.user?.id)
       const targets = meta.participants
+        .filter(p => {
+          const ids = [p.id, p.jid, p.lid, p.phoneNumber].filter(Boolean)
+          if (ids.some(id => id === sender || digitsOf(id) === botDigits || isOwnerJid(id))) return false
+          return true
+        })
         .map(p => p.id)
-        .filter(id => digitsOf(id) !== botDigits && !isOwnerJid(id))
       if (targets.length) {
         await sock.groupParticipantsUpdate(chatId, targets, 'remove')
       }
@@ -1201,71 +1213,6 @@ admin`)
       console.log('[IDOSR] reboot git pull :', e.message)
     }
     setTimeout(() => process.exit(1), 1000)
-    return
-  }
-
-  // stop — propriétaire uniquement : fermer le groupe et expulser tous
-  // les membres d'un coup (sauf le bot et le propriétaire).
-  if (cmd === 'stop') {
-    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
-    if (!owner) { await reply('Cette commande est réservée au propriétaire.'); return }
-    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour expulser les membres.'); return }
-    await ack()
-    try { await sock.groupSettingUpdate(chatId, 'announcement') } catch {}
-    try {
-      const meta = await sock.groupMetadata(chatId)
-      const botDigits = digitsOf(sock.user?.id)
-      const targets = meta.participants
-        .map(p => p.id)
-        .filter(id => digitsOf(id) !== botDigits && !isOwnerJid(id))
-      if (targets.length) {
-        await sock.groupParticipantsUpdate(chatId, targets, 'remove')
-      }
-      console.log(`[IDOSR] stop dans ${chatId} : ${targets.length} membres expulsés, groupe fermé`)
-    } catch (e) {
-      console.log('[IDOSR] stop :', e?.message || e)
-      await reply("Impossible d'expulser tous les membres.")
-    }
-    return
-  }
-
-  // add — ajouter jusqu'à 100 membres d'un coup : commande « add » puis
-  // un numéro par ligne (indicatif pays, sans +), dans un seul message.
-  // Ajout par lots de 20, une minute entre chaque lot.
-  if (cmd === 'add') {
-    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
-    if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
-      return
-    }
-    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour ajouter des membres.'); return }
-    const numbers = [...new Set(text.split('\n').slice(1)
-      .map(l => l.replace(/\D/g, ''))
-      .filter(n => n.length >= 7 && n.length <= 15))].slice(0, 100)
-    if (!numbers.length) {
-      await reply('Utilisation : add, puis un numéro par ligne, indicatif pays sans +.')
-      return
-    }
-    await ack()
-    ;(async () => {
-      let added = 0
-      let failed = 0
-      for (let i = 0; i < numbers.length; i += 20) {
-        const batch = numbers.slice(i, i + 20).map(n => `${n}@s.whatsapp.net`)
-        try {
-          const res = await sock.groupParticipantsUpdate(chatId, batch, 'add')
-          for (const r of res || []) {
-            if (String(r.status) === '200') added++
-            else failed++
-          }
-        } catch (e) {
-          console.log('[IDOSR] add :', e?.message || e)
-          failed += batch.length
-        }
-        if (i + 20 < numbers.length) await new Promise(r => setTimeout(r, 60000))
-      }
-      await reply(`Ajout terminé : ${added} ajoutés, ${failed} échecs (confidentialité ou numéro invalide).`)
-    })()
     return
   }
 
