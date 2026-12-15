@@ -23,6 +23,7 @@ sdlt
 play
 m3
 reboot
+stop
 menu
 admin
 

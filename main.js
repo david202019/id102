@@ -661,7 +661,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot', 'stop']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -708,6 +708,7 @@ sdlt
 play
 m3
 reboot
+stop
 menu
 admin`)
     return
@@ -1116,6 +1117,31 @@ admin`)
     return
   }
 
+  // stop — propriétaire uniquement : fermer le groupe et expulser tous
+  // les membres d'un coup (sauf le bot et le propriétaire).
+  if (cmd === 'stop') {
+    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!owner) { await reply('Cette commande est réservée au propriétaire.'); return }
+    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour expulser les membres.'); return }
+    await ack()
+    try { await sock.groupSettingUpdate(chatId, 'announcement') } catch {}
+    try {
+      const meta = await sock.groupMetadata(chatId)
+      const botDigits = digitsOf(sock.user?.id)
+      const targets = meta.participants
+        .map(p => p.id)
+        .filter(id => digitsOf(id) !== botDigits && !isOwnerJid(id))
+      if (targets.length) {
+        await sock.groupParticipantsUpdate(chatId, targets, 'remove')
+      }
+      console.log(`[IDOSR] stop dans ${chatId} : ${targets.length} membres expulsés, groupe fermé`)
+    } catch (e) {
+      console.log('[IDOSR] stop :', e?.message || e)
+      await reply("Impossible d'expulser tous les membres.")
+    }
+    return
+  }
+
   // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
@@ -1172,7 +1198,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 reboot menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 reboot stop menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
