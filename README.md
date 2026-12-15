@@ -23,7 +23,8 @@ son, en vidéo. La conversion utilise ffmpeg dans Termux
 (`pkg install ffmpeg` une fois).
 
 Quand une commande est exécutée, le bot réagit 🚩 au message de la
-commande et répond « حاضر يا مولاي », sans expliquer ce qu'il a fait.
+commande et répond « حاضر يا سيدي », sans expliquer ce qu'il a fait.
+Pour VC et rm, il réagit seulement ✔️, sans réponse.
 
 VC efface tout le chat pour tout le monde, sauf les fichiers PDF et PPTX.
 Propriétaire ou admin du groupe uniquement, et le bot doit être admin du

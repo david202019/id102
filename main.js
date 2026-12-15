@@ -483,13 +483,17 @@ async function handleCommand (m) {
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
   const owner = await isOwnerInChat(chatId, sender, isGroup, m)
   // Confirmation d'exécution : réaction 🚩 sur le message de la commande
-  // et réponse « حاضر يا مولاي », sans expliquer ce qui a été fait.
+  // et réponse « حاضر يا سيدي », sans expliquer ce qui a été fait.
+  // VC et rm : réaction ✔️ seulement, sans réponse.
   const ack = async () => {
     try { await sock.sendMessage(chatId, { react: { text: '🚩', key: m.key } }) } catch {}
-    await reply('حاضر يا مولاي')
+    await reply('حاضر يا سيدي')
   }
   const reactOnly = async () => {
     try { await sock.sendMessage(chatId, { react: { text: '🚩', key: m.key } }) } catch {}
+  }
+  const reactCheck = async () => {
+    try { await sock.sendMessage(chatId, { react: { text: '✔️', key: m.key } }) } catch {}
   }
 
   // .menu — tout le monde : message exact demandé
@@ -586,13 +590,12 @@ admin`)
       await reply('Je dois être admin du groupe pour effacer les messages des autres.')
       return
     }
-    await reactOnly()
+    await reactCheck()
     const result = await wipeChat(chatId)
     if (!result.total) {
       await reply('Aucun message en cache dans ce chat : VC ne peut effacer que les messages reçus pendant que le bot tournait.')
       return
     }
-    await reply('حاضر يا مولاي')
     return
   }
 
@@ -626,7 +629,7 @@ admin`)
         const entries = JSON.parse(fs.readFileSync(file, 'utf8'))
         fs.writeFileSync(file, JSON.stringify(entries.filter(e => e.id !== quoted.stanzaId)))
       } catch {}
-      await ack()
+      await reactCheck()
     } catch (e) {
       console.log('[IDOSR] rm :', e?.message || e)
       await reply('Impossible d’effacer ce message pour tout le monde.')
