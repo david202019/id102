@@ -904,6 +904,18 @@ admin`)
       console.log('[IDOSR] yt-dlp :', e.message)
     }
     if (!file) {
+      // Repli gallery-dl : images et galeries (Instagram, X, Pinterest...)
+      try {
+        const dir = `${outBase}-dir`
+        await execFileAsync('gallery-dl', ['-d', dir, '--range', '1', url], { timeout: 120000 })
+        const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e =>
+          e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`])
+        file = walk(dir)[0] || null
+      } catch (e) {
+        console.log('[IDOSR] gallery-dl :', e.message)
+      }
+    }
+    if (!file) {
       try {
         const res = await fetch(url)
         const type = res.headers.get('content-type') || ''
