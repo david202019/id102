@@ -1,83 +1,29 @@
-# IDOSR — Bot WhatsApp minimal
+<div align="center">
 
-Bot WhatsApp (Baileys) créé de zéro, commandes sans préfixe.
-Liaison normale par code d'appairage uniquement, sans QR.
+```text
+ ██╗██████╗  ██████╗ ███████╗██████╗
+ ██║██╔══██╗██╔═══██╗██╔════╝██╔══██╗
+ ██║██║  ██║██║   ██║███████╗██████╔╝
+ ██║██║  ██║██║   ██║╚════██║██╔══██╗
+ ██║██████╔╝╚██████╔╝███████║██║  ██║
+ ╚═╝╚═════╝  ╚═════╝ ╚══════╝╚═╝  ╚═╝
+        WhatsApp Bot · by s7_osly
+```
 
-## Commandes
+![Node](https://img.shields.io/badge/Node-%3E%3D20-00ff41?style=flat-square&logo=node.js&logoColor=black)
+![Baileys](https://img.shields.io/badge/Baileys-7.2.1-00ff41?style=flat-square)
+![Platform](https://img.shields.io/badge/Termux%20%7C%20Linux%20%7C%20Windows-00ff41?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.19.1-00ff41?style=flat-square)
 
-pfp
-vi
-bn8
-FRG
-OVG
-stp
-stv
-VC
-rm
-adm
-SAM
-SSAM
-w9
-ndlt
-sdlt
-play
-m3
-reboot
-stop
-add
-rmp
-menu
-admin
+**Bot WhatsApp personnel, léger et rapide.** Commandes sans préfixe, liaison par code d'appairage, pensé pour tourner 24/7 sur un téléphone (Termux) ou un PC.
 
-stp convertit le dernier sticker reçu (ou le sticker cité) en image.
-stv convertit le dernier sticker reçu (ou le sticker cité), avec ou sans
-son, en vidéo. La conversion utilise ffmpeg dans Termux
-(`pkg install ffmpeg` une fois).
+</div>
 
-Quand une commande est exécutée, le bot réagit 🆔 au message de la
-commande, sans réponse et sans expliquer ce qu'il a fait.
-Pour VC et rm, il réagit seulement ✔️.
-
-VC efface tout le chat pour tout le monde, sauf les fichiers PDF et PPTX.
-Propriétaire ou admin du groupe uniquement, et le bot doit être admin du
-groupe pour effacer les messages des autres. VC ne peut effacer que les
-messages reçus pendant que le bot tournait (cache local), et WhatsApp
-peut refuser les messages trop anciens.
-
-rm efface le message cité pour tout le monde, des deux côtés.
-Propriétaire ou admin du groupe uniquement, et le bot doit être admin du
-groupe pour effacer le message de quelqu'un d'autre.
-
-adm @personne promeut la personne taguée admin du groupe, puis envoie sa
-photo de profil avec l'audio du propriétaire (media-adm.js).
-Propriétaire ou admin du groupe uniquement, bot admin requis.
-
-SAM active, dans le groupe, l'effacement automatique pour tout le monde
-de tout message ou sticker reçu, de n'importe qui. SSAM l'arrête.
-Propriétaire ou admin du groupe uniquement, bot admin requis. L'état est
-gardé sur disque et survit aux redémarrages.
-
-w9 tague tout le groupe en caché : le message envoyé ne montre aucun @,
-mais tous les membres reçoivent la mention.
-Propriétaire ou admin du groupe uniquement.
-
-ndlt active, sdlt arrête l'anti-suppression dans le chat : WhatsApp ne permet pas
-d'empêcher un expéditeur d'effacer son message pour tout le monde, donc
-le bot garde une copie des messages, photos, vidéos, audios et stickers
-reçus pendant que ndlt est actif et renvoie le contenu dès qu'il est
-effacé, en taguant l'expéditeur avec « مسحتيه هانا رجعتو ههه ».
-Propriétaire ou admin du groupe uniquement. Les messages reçus avant
-l'activation ne sont pas en cache.
-
-Les stickers sont supprimés automatiquement, sans commande.
-Le bot doit être **admin du groupe** pour bn8, FRG, OVG et la suppression des stickers.
-
-La configuration est dans `config.js`.
-
-## Installation sur Termux (téléphone)
+## ⚡ Installation
 
 ```bash
-pkg install -y git nodejs
+pkg install -y git nodejs ffmpeg yt-dlp python
+pip install gallery-dl
 git clone https://github.com/david202019/id102
 cd id102
 npm install
@@ -85,15 +31,55 @@ termux-wake-lock
 npm run code
 ```
 
-Entrer le code affiché dans WhatsApp > Appareils liés > Lier avec un numéro
-de téléphone, pour le compte du bot. Entre le code tout de suite : il expire vite.
+> Entre le code d'appairage tout de suite dans WhatsApp → **Appareils liés** → **Lier avec un numéro de téléphone**. Il expire vite.
 
-## Mise à jour
+## 🔄 Mise à jour
 
 ```bash
-cd ~/id102
-git pull
-npm run code
+cd ~/id102 && git pull && npm run code
 ```
 
-Ne jamais partager le dossier `id102Session/`.
+Ou directement dans le groupe, en tant que propriétaire : `reboot` — le bot se met à jour et redémarre tout seul (`att 🔄` → `Done ✅`).
+
+## 🧩 Commandes
+
+| Commande | Rôle |
+|---|---|
+| `menu` | Réponse signature du bot |
+| `admin` | Liste des commandes (propriétaire) |
+| `pfp` | Photo de profil de la personne citée |
+| `bn8` | Expulser la personne citée |
+| `FRG` / `OVG` | Fermer / ouvrir le groupe |
+| `stp` / `stv` | Sticker → image / vidéo |
+| `VC` | Effacer le chat pour tous (sauf PDF/PPTX) |
+| `rm` | Effacer le message cité pour tous |
+| `rmp` | Effacer uniquement les messages du bot |
+| `adm` | Promouvoir @personne admin + photo + audio |
+| `SAM` / `SSAM` | Effacement automatique on / off |
+| `w9` | Mention cachée de tout le groupe |
+| `ndlt` / `sdlt` | Anti-suppression on / off |
+| `play <lien>` | Télécharger vidéo ou image d'un lien |
+| `m3 <lien>` | Musique Spotify / YouTube en audio |
+| `add` | Ajouter jusqu'à 100 membres (20/min) |
+| `stop` | Fermer le groupe + expulser tous les membres |
+| `reboot` | Mise à jour + redémarrage (propriétaire) |
+
+Les stickers sont supprimés automatiquement. Exécution confirmée par réaction 🆔 (`VC`/`rm`/`rmp` : ✔️).
+
+## 🔐 Sécurité
+
+- Ne partage **jamais** le dossier `id102Session/` : c'est la clé de liaison du bot.
+- `cookies.txt` (optionnel, pour Instagram) reste local et ignoré par Git.
+- Une seule instance par numéro. Le bot doit être **admin du groupe** pour expulser, ajouter ou effacer les messages des autres.
+
+## 🛠️ Stack
+
+`Node.js` · `Baileys` · `yt-dlp` · `gallery-dl` · `ffmpeg`
+
+---
+
+<div align="center">
+
+`> crafted by s7_osly — IDOSR · Systèmes & Réseaux`
+
+</div>
