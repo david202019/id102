@@ -890,7 +890,7 @@ admin`)
       await reply('Utilisation : play <lien>')
       return
     }
-    const outBase = `${STICKER_DIR}/play-${Date.now()}`
+    const outBase = `${STK_DIR}/play-${Date.now()}`
     let file = null
     try {
       await execFileAsync('yt-dlp', [
@@ -898,7 +898,7 @@ admin`)
         '-f', 'best[height<=720][ext=mp4]/best[height<=720]/best',
         '-o', `${outBase}.%(ext)s`, url
       ], { timeout: 180000 })
-      file = fs.readdirSync(STICKER_DIR).filter(f => f.startsWith(`play-`)).map(f => `${STICKER_DIR}/${f}`)
+      file = fs.readdirSync(STK_DIR).filter(f => f.startsWith(`play-`)).map(f => `${STK_DIR}/${f}`)
         .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]
     } catch (e) {
       console.log('[IDOSR] yt-dlp :', e.message)
