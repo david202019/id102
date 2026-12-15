@@ -1012,16 +1012,54 @@ admin`)
       return
     }
     let target = url
-    if (/open\.spotify\.com/i.test(url)) {
+    if (/(open\.spotify\.com|spotify\.link)/i.test(url)) {
+      // Les liens courts spotify.link sont résolus vers le lien direct.
+      let spUrl = url
       try {
-        const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(url)}`)
-        const data = await res.json()
-        if (data?.title) target = `ytsearch1:${data.title} audio`
+        const r = await fetch(url, { redirect: 'follow' })
+        if (r.url) spUrl = r.url
       } catch {}
-      if (target === url) {
+      const m = spUrl.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|album|playlist|artist|episode|show)\/([A-Za-z0-9]+)/i)
+      if (!m || m[1].toLowerCase() !== 'track') {
+        await reply("Envoie un lien Spotify d'un morceau (track), pas un album ou une playlist.")
+        return
+      }
+      // oEmbed Spotify ne donne que le titre, sans l'artiste : la recherche
+      // YouTube peut ramener un autre morceau du même nom. La page embed
+      // du morceau donne titre + artistes, on cherche avec les deux.
+      let query = ''
+      try {
+        const res = await fetch(`https://open.spotify.com/embed/track/${m[2]}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36' }
+        })
+        const html = await res.text()
+        const jm = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)
+        if (jm) {
+          const data = JSON.parse(jm[1])
+          const entity = data?.props?.pageProps?.state?.data?.entity
+            || data?.props?.pageProps?.data?.entity
+            || data?.props?.pageProps?.entity
+          const title = entity?.name || entity?.title || ''
+          let artists = ''
+          if (Array.isArray(entity?.artists)) {
+            artists = entity.artists.map(a => a?.name).filter(Boolean).join(', ')
+          }
+          if (!artists && typeof entity?.subtitle === 'string') artists = entity.subtitle
+          if (title) query = artists ? `${artists} - ${title}` : title
+        }
+      } catch {}
+      if (!query) {
+        try {
+          const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(spUrl)}`)
+          const data = await res.json()
+          if (data?.title) query = data.title
+        } catch {}
+      }
+      if (!query) {
         await reply("Impossible de lire ce lien Spotify.")
         return
       }
+      target = `ytsearch1:${query} audio`
     }
     const cookies = fs.existsSync('./cookies.txt') ? './cookies.txt' : null
     const outBase = `${STK_DIR}/m3-${Date.now()}`
@@ -1032,12 +1070,15 @@ admin`)
         '--no-playlist', '--max-filesize', '50M',
         '--js-runtimes', 'node',
         ...(cookies ? ['--cookies', cookies] : []),
-        '-x', '--audio-format', 'm4a', '--audio-quality', '0',
+        // 128K suffit pour WhatsApp et reste léger en données mobiles.
+        '-x', '--audio-format', 'm4a', '--audio-quality', '128K',
         '-o', `${outBase}.%(ext)s`, target
       ], { timeout: 180000 })
       file = fs.readdirSync(STK_DIR)
         .filter(f => f.startsWith(`${outName}.`) && !/\.(part|ytdl|temp)$/i.test(f))
-        .map(f => `${STK_DIR}/${f}`)[0] || null
+        .map(f => `${STK_DIR}/${f}`)
+        .sort((a, b) => (b.endsWith('.m4a') - a.endsWith('.m4a'))
+          || fs.statSync(b).size - fs.statSync(a).size)[0] || null
     } catch (e) {
       console.log('[IDOSR] m3 yt-dlp :', e.message)
     }
@@ -1052,7 +1093,11 @@ admin`)
       console.log('[IDOSR] m3 envoi :', e.message)
       await reply("La musique est téléchargée mais l'envoi a échoué.")
     } finally {
-      try { fs.unlinkSync(file) } catch {}
+      try {
+        for (const f of fs.readdirSync(STK_DIR).filter(f => f.startsWith(`${outName}.`))) {
+          try { fs.unlinkSync(`${STK_DIR}/${f}`) } catch {}
+        }
+      } catch {}
     }
     return
   }
@@ -1066,22 +1111,38 @@ admin`)
       return
     }
     let results = []
+    const clean = s => (s || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '')
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, ' ').trim()
+    const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 'Accept-Language': 'ar,fr,en;q=0.9' }
+    // 1) Bing RSS : toutes les langues et dialectes, sans clé.
     try {
-      const res = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Android 15; Mobile) AppleWebKit/537.36 Chrome/120 Safari/537.36' }
-      })
-      const html = await res.text()
-      const clean = s => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
-      const links = [...html.matchAll(/<a[^>]+class='result-link'[^>]+href="([^"]+)"[^>]*>(.*?)<\/a>/gs)]
-      const snippets = [...html.matchAll(/<td class='result-snippet'>(.*?)<\/td>/gs)]
-      results = links.slice(0, 5).map((m, i) => {
-        let link = m[1]
-        const uddg = link.match(/uddg=([^&]+)/)
-        if (uddg) link = decodeURIComponent(uddg[1])
-        return { title: clean(m[2]), link, snippet: clean(snippets[i]?.[1] || '') }
-      })
+      const res = await fetch(`https://www.bing.com/search?format=rss&setlang=ar&q=${encodeURIComponent(query)}`, { headers: UA })
+      const xml = await res.text()
+      results = [...xml.matchAll(/<item>(.*?)<\/item>/gs)].slice(0, 5).map(m => ({
+        title: clean(m[1].match(/<title>(.*?)<\/title>/s)?.[1]),
+        link: clean(m[1].match(/<link>(.*?)<\/link>/s)?.[1]),
+        snippet: clean(m[1].match(/<description>(.*?)<\/description>/s)?.[1])
+      })).filter(r => r.title && r.link)
     } catch (e) {
-      console.log('[IDOSR] ggl :', e.message)
+      console.log('[IDOSR] ggl bing :', e.message)
+    }
+    // 2) DuckDuckGo HTML si Bing ne donne rien.
+    if (!results.length) {
+      try {
+        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&kl=wt-wt`, { headers: UA })
+        const html = await res.text()
+        const links = [...html.matchAll(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)<\/a>/gs)]
+        const snippets = [...html.matchAll(/<a[^>]+class="result__snippet"[^>]*>(.*?)<\/a>/gs)]
+        results = links.slice(0, 5).map((m, i) => {
+          let link = m[1]
+          const uddg = link.match(/uddg=([^&]+)/)
+          if (uddg) link = decodeURIComponent(uddg[1])
+          return { title: clean(m[2]), link, snippet: clean(snippets[i]?.[1] || '') }
+        }).filter(r => r.title)
+      } catch (e) {
+        console.log('[IDOSR] ggl ddg :', e.message)
+      }
     }
     if (!results.length) {
       await reply("Aucun résultat pour cette recherche.")
