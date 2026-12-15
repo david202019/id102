@@ -1115,17 +1115,50 @@ admin`)
       .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"').replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, ' ').trim()
     const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 'Accept-Language': 'ar,fr,en;q=0.9' }
-    // 1) Bing RSS : toutes les langues et dialectes, sans clé.
+    // 1) Brave Search : résultats web pertinents, toutes les langues.
     try {
-      const res = await fetch(`https://www.bing.com/search?format=rss&setlang=ar&q=${encodeURIComponent(query)}`, { headers: UA })
-      const xml = await res.text()
-      results = [...xml.matchAll(/<item>(.*?)<\/item>/gs)].slice(0, 5).map(m => ({
-        title: clean(m[1].match(/<title>(.*?)<\/title>/s)?.[1]),
-        link: clean(m[1].match(/<link>(.*?)<\/link>/s)?.[1]),
-        snippet: clean(m[1].match(/<description>(.*?)<\/description>/s)?.[1])
-      })).filter(r => r.title && r.link)
+      const res = await fetch(`https://search.brave.com/search?q=${encodeURIComponent(query)}&source=web`, { headers: UA })
+      const html = await res.text()
+      const blocks = [...html.matchAll(/<a[^>]+href="(https?:\/\/[^"]+)"[^>]*class="[^"]*svelte[^"]*"[^>]*>(.*?)<\/a>/gs)]
+      const titles = [...html.matchAll(/<div[^>]+class="[^"]*title[^"]*"[^>]*>(.*?)<\/div>/gs)]
+      const snippets = [...html.matchAll(/<div[^>]+class="[^"]*snippet[^"]*"[^>]*>(.*?)<\/div>/gs)]
+      const seen = new Set()
+      for (let i = 0; i < titles.length && results.length < 5; i++) {
+        const title = clean(titles[i][1])
+        const link = blocks.find(b => clean(b[2]).includes(title.slice(0, 20)))?.[1] || ''
+        if (!title || seen.has(title)) continue
+        seen.add(title)
+        results.push({ title, link, snippet: clean(snippets[i]?.[1] || '') })
+      }
     } catch (e) {
-      console.log('[IDOSR] ggl bing :', e.message)
+      console.log('[IDOSR] ggl brave :', e.message)
+    }
+    // 2) Mojeek si Brave ne donne rien.
+    if (!results.length) {
+      try {
+        const res = await fetch(`https://www.mojeek.com/search?q=${encodeURIComponent(query)}`, { headers: UA })
+        const html = await res.text()
+        results = [...html.matchAll(/<h2><a[^>]+href="([^"]+)"[^>]*>(.*?)<\/a><\/h2>\s*<p class="s">(.*?)<\/p>/gs)]
+          .slice(0, 5)
+          .map(m => ({ title: clean(m[2]), link: m[1], snippet: clean(m[3]) }))
+          .filter(r => r.title)
+      } catch (e) {
+        console.log('[IDOSR] ggl mojeek :', e.message)
+      }
+    }
+    // 3) Bing RSS en dernier recours.
+    if (!results.length) {
+      try {
+        const res = await fetch(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`, { headers: UA })
+        const xml = await res.text()
+        results = [...xml.matchAll(/<item>(.*?)<\/item>/gs)].slice(0, 5).map(m => ({
+          title: clean(m[1].match(/<title>(.*?)<\/title>/s)?.[1]),
+          link: clean(m[1].match(/<link>(.*?)<\/link>/s)?.[1]),
+          snippet: clean(m[1].match(/<description>(.*?)<\/description>/s)?.[1])
+        })).filter(r => r.title && r.link)
+      } catch (e) {
+        console.log('[IDOSR] ggl bing :', e.message)
+      }
     }
     // 2) DuckDuckGo HTML si Bing ne donne rien.
     if (!results.length) {
