@@ -24,6 +24,7 @@ play
 m3
 reboot
 stop
+add
 menu
 admin
 

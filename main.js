@@ -661,7 +661,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot', 'stop']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot', 'stop', 'add']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -709,6 +709,7 @@ play
 m3
 reboot
 stop
+add
 menu
 admin`)
     return
@@ -1142,6 +1143,46 @@ admin`)
     return
   }
 
+  // add — ajouter jusqu'à 100 membres d'un coup : commande « add » puis
+  // un numéro par ligne (indicatif pays, sans +), dans un seul message.
+  // Ajout par lots de 20, une minute entre chaque lot.
+  if (cmd === 'add') {
+    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!owner && !await isGroupAdmin(chatId, sender)) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour ajouter des membres.'); return }
+    const numbers = [...new Set(text.split('\n').slice(1)
+      .map(l => l.replace(/\D/g, ''))
+      .filter(n => n.length >= 7 && n.length <= 15))].slice(0, 100)
+    if (!numbers.length) {
+      await reply('Utilisation : add, puis un numéro par ligne, indicatif pays sans +.')
+      return
+    }
+    await ack()
+    ;(async () => {
+      let added = 0
+      let failed = 0
+      for (let i = 0; i < numbers.length; i += 20) {
+        const batch = numbers.slice(i, i + 20).map(n => `${n}@s.whatsapp.net`)
+        try {
+          const res = await sock.groupParticipantsUpdate(chatId, batch, 'add')
+          for (const r of res || []) {
+            if (String(r.status) === '200') added++
+            else failed++
+          }
+        } catch (e) {
+          console.log('[IDOSR] add :', e?.message || e)
+          failed += batch.length
+        }
+        if (i + 20 < numbers.length) await new Promise(r => setTimeout(r, 60000))
+      }
+      await reply(`Ajout terminé : ${added} ajoutés, ${failed} échecs (confidentialité ou numéro invalide).`)
+    })()
+    return
+  }
+
   // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
@@ -1198,7 +1239,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 reboot stop menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 reboot stop add menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
