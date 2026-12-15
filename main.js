@@ -566,6 +566,19 @@ async function startSocket () {
       pairingPrinted = false
       awaitingCode = false
       console.log('[IDOSR] Connecté à WhatsApp avec succès.')
+      // Après un reboot : le message « att 🔄 » devient « Done ✅ ».
+      try {
+        if (fs.existsSync('./tmp/reboot-pending.json')) {
+          const pending = JSON.parse(fs.readFileSync('./tmp/reboot-pending.json', 'utf8'))
+          fs.unlinkSync('./tmp/reboot-pending.json')
+          await sock.sendMessage(pending.chatId, {
+            text: 'Done ✅',
+            edit: { remoteJid: pending.chatId, id: pending.id, fromMe: true }
+          })
+        }
+      } catch (e) {
+        console.log('[IDOSR] reboot done :', e.message)
+      }
     }
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode
@@ -1233,7 +1246,10 @@ admin`)
       await reply('Cette commande est réservée au propriétaire.')
       return
     }
-    await ack()
+    const notice = await sock.sendMessage(chatId, { text: 'att 🔄' })
+    if (notice?.key?.id) {
+      fs.writeFileSync('./tmp/reboot-pending.json', JSON.stringify({ chatId, id: notice.key.id }))
+    }
     try {
       const { stdout } = await execFileAsync('git', ['pull'], { timeout: 60000 })
       console.log('[IDOSR] reboot git pull :', stdout.trim())
