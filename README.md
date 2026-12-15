@@ -12,6 +12,7 @@ FRG
 OVG
 stp
 stv
+VC
 menu
 admin
 
@@ -22,6 +23,12 @@ son, en vidéo. La conversion utilise ffmpeg dans Termux
 
 Quand une commande est exécutée, le bot réagit 🚩 au message de la
 commande et répond « حاضر يا مولاي », sans expliquer ce qu'il a fait.
+
+VC efface tout le chat pour tout le monde, sauf les fichiers PDF et PPTX.
+Propriétaire ou admin du groupe uniquement, et le bot doit être admin du
+groupe pour effacer les messages des autres. VC ne peut effacer que les
+messages reçus pendant que le bot tournait (cache local), et WhatsApp
+peut refuser les messages trop anciens.
 
 Les stickers sont supprimés automatiquement, sans commande.
 Le bot doit être **admin du groupe** pour bn8, FRG, OVG et la suppression des stickers.

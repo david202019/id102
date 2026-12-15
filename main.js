@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi bn8 FRG OVG menu admin stp stv
+// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import makeWASocket, {
@@ -24,9 +24,11 @@ const execFileAsync = promisify(execFile)
 const SESSION = global.sessionFolder || 'id102Session'
 const VO_DIR = './tmp/viewonce'
 const STK_DIR = './tmp/stickers'
+const MSG_DIR = './tmp/messages'
 const FALLBACK_WA_VERSION = [2, 3000, 1058389374]
 fs.mkdirSync(VO_DIR, { recursive: true })
 fs.mkdirSync(STK_DIR, { recursive: true })
+fs.mkdirSync(MSG_DIR, { recursive: true })
 
 const digitsOf = (jid = '') => String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
 const isOwnerJid = (jid = '') => (global.owner || []).includes(digitsOf(jid))
@@ -283,6 +285,79 @@ async function convertSticker (id, mode) {
   return { buffer: fs.readFileSync(out), kind: 'video' }
 }
 
+// Cache des clés de messages reçus, pour VC (effacer le chat pour tout le
+// monde). Le bot ne peut effacer que les messages qu'il a vus passer
+// pendant qu'il tournait ; les PDF et PPTX sont épargnés.
+const msgCacheFile = (chatId) => path.join(MSG_DIR, `${String(chatId).replace(/[^a-zA-Z0-9]/g, '_')}.json`)
+
+function documentInfo (msg) {
+  if (!msg) return null
+  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message ||
+    msg.viewOnceMessageV2?.message || msg.documentWithCaptionMessage?.message || msg
+  const doc = inner.documentMessage
+  if (!doc) return null
+  return { mimetype: doc.mimetype || '', fileName: doc.fileName || '' }
+}
+
+function isKeptDocument (entry) {
+  const name = (entry.fileName || '').toLowerCase()
+  const mime = entry.mimetype || ''
+  return name.endsWith('.pdf') || name.endsWith('.pptx') ||
+    mime === 'application/pdf' ||
+    mime === 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+}
+
+function cacheMessageKey (m) {
+  try {
+    if (!m.key?.id || !m.key?.remoteJid || !m.message) return
+    const file = msgCacheFile(m.key.remoteJid)
+    let entries = []
+    try { entries = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
+    if (entries.some(e => e.id === m.key.id)) return
+    const doc = documentInfo(m.message)
+    entries.push({
+      id: m.key.id,
+      remoteJid: m.key.remoteJid,
+      fromMe: !!m.key.fromMe,
+      participant: m.key.participant || undefined,
+      mimetype: doc?.mimetype || '',
+      fileName: doc?.fileName || ''
+    })
+    if (entries.length > 5000) entries = entries.slice(-5000)
+    fs.writeFileSync(file, JSON.stringify(entries))
+  } catch (e) { console.log('[IDOSR] cache message :', e?.message || e) }
+}
+
+async function wipeChat (chatId) {
+  const file = msgCacheFile(chatId)
+  let entries = []
+  try { entries = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
+  const kept = []
+  let deleted = 0
+  let failed = 0
+  for (const entry of entries) {
+    if (isKeptDocument(entry)) { kept.push(entry); continue }
+    try {
+      await sock.sendMessage(chatId, {
+        delete: {
+          remoteJid: entry.remoteJid,
+          id: entry.id,
+          fromMe: entry.fromMe,
+          participant: entry.participant
+        }
+      })
+      deleted++
+    } catch {
+      failed++
+      kept.push(entry)
+    }
+    await new Promise(r => setTimeout(r, 300))
+  }
+  fs.writeFileSync(file, JSON.stringify(kept))
+  console.log(`[IDOSR] VC dans ${chatId} : ${deleted} supprimés, ${failed} échecs, ${kept.length} gardés (PDF/PPTX ou échecs)`)
+  return { total: entries.length, deleted, failed, kept: kept.length }
+}
+
 function getText (m) {
   const msg = m.message || {}
   return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || ''
@@ -383,6 +458,7 @@ async function startSocket () {
   sock.ev.on('messages.upsert', async ({ messages }) => {
     for (const m of messages) {
       try {
+        cacheMessageKey(m)
         await cacheViewOnce(m)
         if (!m.message || m.key.fromMe) continue
         if (await deleteSticker(m)) continue
@@ -401,7 +477,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -434,6 +510,7 @@ FRG
 OVG
 stp
 stv
+VC
 menu
 admin`)
     return
@@ -495,6 +572,29 @@ admin`)
     return
   }
 
+  // VC — effacer tout le chat pour tout le monde, sauf les PDF et PPTX.
+  // Propriétaire, ou admin du groupe. En groupe, le bot doit être admin
+  // pour effacer les messages des autres ; en privé, WhatsApp ne permet
+  // d'effacer pour tout le monde que ses propres messages.
+  if (cmd === 'vc') {
+    if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    if (isGroup && !await isBotAdmin(chatId)) {
+      await reply('Je dois être admin du groupe pour effacer les messages des autres.')
+      return
+    }
+    await reactOnly()
+    const result = await wipeChat(chatId)
+    if (!result.total) {
+      await reply('Aucun message en cache dans ce chat : VC ne peut effacer que les messages reçus pendant que le bot tournait.')
+      return
+    }
+    await reply('حاضر يا مولاي')
+    return
+  }
+
   // Les commandes suivantes : groupe uniquement, admins + propriétaire uniquement
   const needAdmin = async () => {
     if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return false }
@@ -539,7 +639,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
