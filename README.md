@@ -19,6 +19,7 @@ SAM
 SSAM
 w9
 ndlt
+sdlt
 menu
 admin
 
@@ -54,7 +55,7 @@ w9 tague tout le groupe en caché : le message envoyé ne montre aucun @,
 mais tous les membres reçoivent la mention.
 Propriétaire ou admin du groupe uniquement.
 
-ndlt bascule l'anti-suppression dans le chat : WhatsApp ne permet pas
+ndlt active, sdlt arrête l'anti-suppression dans le chat : WhatsApp ne permet pas
 d'empêcher un expéditeur d'effacer son message pour tout le monde, donc
 le bot garde une copie des messages, photos, vidéos, audios et stickers
 reçus pendant que ndlt est actif et renvoie le contenu dès qu'il est

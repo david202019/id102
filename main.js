@@ -384,28 +384,37 @@ async function repostDeleted (chatId, deletedId) {
     const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
     if (meta.chatId !== chatId) return
     const sender = meta.sender
-    const mention = `@${digitsOf(sender)} مسحتيه هانا رجعتو ههه`
+    const phrase = meta.repost ? 'هانا رجعتها زعما نتا ادمن صافي مقود؟ ههه' : 'مسحتيه هانا رجعتو ههه'
+    const mention = `@${digitsOf(sender)} ${phrase}`
     const buffer = fs.existsSync(`${base}.bin`) ? fs.readFileSync(`${base}.bin`) : null
+    let sent = null
     if (meta.type === 'text' || !buffer) {
-      await sock.sendMessage(chatId, { text: `${mention}\n${meta.text || meta.caption || ''}`, mentions: [sender] })
+      sent = await sock.sendMessage(chatId, { text: `${mention}\n${meta.text || meta.caption || ''}`, mentions: [sender] })
     } else if (meta.type === 'image') {
-      await sock.sendMessage(chatId, { image: buffer, caption: `${mention}\n${meta.caption || ''}`.trim(), mentions: [sender] })
+      sent = await sock.sendMessage(chatId, { image: buffer, caption: `${mention}\n${meta.caption || ''}`.trim(), mentions: [sender] })
     } else if (meta.type === 'video') {
-      await sock.sendMessage(chatId, { video: buffer, mimetype: meta.mimetype || 'video/mp4', caption: `${mention}\n${meta.caption || ''}`.trim(), mentions: [sender] })
+      sent = await sock.sendMessage(chatId, { video: buffer, mimetype: meta.mimetype || 'video/mp4', caption: `${mention}\n${meta.caption || ''}`.trim(), mentions: [sender] })
     } else if (meta.type === 'audio') {
       await sock.sendMessage(chatId, { text: mention, mentions: [sender] })
-      await sock.sendMessage(chatId, { audio: buffer, mimetype: meta.mimetype || 'audio/ogg; codecs=opus', ptt: true })
+      sent = await sock.sendMessage(chatId, { audio: buffer, mimetype: meta.mimetype || 'audio/ogg; codecs=opus', ptt: true })
     } else if (meta.type === 'sticker') {
       await sock.sendMessage(chatId, { text: mention, mentions: [sender] })
-      await sock.sendMessage(chatId, { sticker: buffer })
+      sent = await sock.sendMessage(chatId, { sticker: buffer })
     } else if (meta.type === 'document') {
-      await sock.sendMessage(chatId, {
+      sent = await sock.sendMessage(chatId, {
         document: buffer,
         mimetype: meta.mimetype || 'application/octet-stream',
         fileName: meta.fileName || 'document',
         caption: `${mention}\n${meta.caption || ''}`.trim(),
         mentions: [sender]
       })
+    }
+    // Le renvoi lui-même est mis en cache : si un admin l'efface aussi,
+    // le bot le renvoie encore, avec la phrase des admins.
+    if (sent?.key?.id) {
+      const newBase = `${AD_DIR}/${sent.key.id.replace(/[^A-Za-z0-9_-]/g, '_')}`
+      if (buffer) fs.writeFileSync(`${newBase}.bin`, buffer)
+      fs.writeFileSync(`${newBase}.json`, JSON.stringify({ ...meta, repost: true, at: Date.now() }))
     }
     console.log('[IDOSR] ndlt : message effacé renvoyé dans', chatId)
   } catch (e) { console.log('[IDOSR] ndlt renvoi :', e?.message || e) }
@@ -589,6 +598,11 @@ async function startSocket () {
         // reconnexion (type append) : on les met en cache pour VC/ndlt,
         // sans exécuter de commande ni supprimer de sticker en retard.
         if (type === 'append') {
+          const proto = m.message?.protocolMessage
+          if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
+            await repostDeleted(m.key.remoteJid, proto.key.id)
+            continue
+          }
           cacheMessageKey(m)
           await cacheAntiDelete(m)
           continue
@@ -631,7 +645,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -674,6 +688,7 @@ SAM
 SSAM
 w9
 ndlt
+sdlt
 menu
 admin`)
     return
@@ -864,14 +879,14 @@ admin`)
     return
   }
 
-  // ndlt — basculer l'anti-suppression dans ce chat : tout message,
-  // photo ou sticker effacé par son expéditeur est renvoyé par le bot.
-  if (cmd === 'ndlt') {
+  // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
+  // Tout message, photo ou sticker effacé est renvoyé par le bot.
+  if (cmd === 'ndlt' || cmd === 'sdlt') {
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
       await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
-    setNdlt(chatId, !ndltChats[chatId])
+    setNdlt(chatId, cmd === 'ndlt')
     await ack()
     return
   }
@@ -920,7 +935,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
