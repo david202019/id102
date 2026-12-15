@@ -623,7 +623,7 @@ admin`)
   if (cmd === 'frg') {
     if (!await needAdmin()) return
     if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour le fermer.'); return }
-    await sock.groupSettingUpdate(chatId, 'announcement', true)
+    await sock.groupSettingUpdate(chatId, 'announcement')
     await ack()
     return
   }
@@ -632,7 +632,7 @@ admin`)
   if (cmd === 'ovg') {
     if (!await needAdmin()) return
     if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour l’ouvrir.'); return }
-    await sock.groupSettingUpdate(chatId, 'announcement', false)
+    await sock.groupSettingUpdate(chatId, 'not_announcement')
     await ack()
     return
   }
