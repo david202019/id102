@@ -914,7 +914,10 @@ admin`)
         // YouTube exige un runtime JavaScript ; Node est déjà dans Termux.
         '--js-runtimes', 'node',
         ...(cookies ? ['--cookies', cookies] : []),
-        '-f', 'bv*[height<=720]+ba/b[height<=720]/b',
+        // H.264 + AAC uniquement : WhatsApp ne lit pas l'AV1/VP9 de
+        // YouTube (vidéo grise, son seulement).
+        '-f', 'bv*[height<=720][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=720][vcodec^=avc1]/bv*[height<=720]+ba/b[height<=720]/b',
+        '-S', 'vcodec:h264,acodec:aac',
         '--merge-output-format', 'mp4',
         '-o', `${outBase}.%(ext)s`, url
       ], { timeout: 180000 })
