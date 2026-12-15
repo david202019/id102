@@ -25,6 +25,7 @@ m3
 reboot
 stop
 add
+rmp
 menu
 admin
 

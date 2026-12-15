@@ -661,7 +661,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot', 'stop', 'add']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot', 'stop', 'add', 'rmp']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -804,7 +804,7 @@ admin`)
     }
     const fromMe = !!quoted.participant && digitsOf(quoted.participant) === digitsOf(sock.user?.id)
     if (isGroup && !fromMe && !await isBotAdmin(chatId)) {
-      await reply('Je dois être admin du groupe pour effacer le message de quelqu’un d’autre.')
+      await reply('ara adm b3da')
       return
     }
     markBotDeleted(quoted.stanzaId)
@@ -828,6 +828,18 @@ admin`)
       console.log('[IDOSR] rm :', e?.message || e)
       await reply('Impossible d’effacer ce message pour tout le monde.')
     }
+    return
+  }
+
+  // rmp — effacer uniquement les messages du bot pour tout le monde,
+  // sans avoir besoin d'être admin du groupe.
+  if (cmd === 'rmp') {
+    if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    await reactCheck()
+    await wipeChat(chatId, true)
     return
   }
 
@@ -1272,7 +1284,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 reboot stop add menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 reboot stop add rmp menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
