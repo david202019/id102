@@ -15,6 +15,8 @@ stv
 VC
 rm
 adm
+SAM
+SSAM
 menu
 admin
 
@@ -40,6 +42,11 @@ groupe pour effacer le message de quelqu'un d'autre.
 adm @personne promeut la personne taguée admin du groupe, puis envoie sa
 photo de profil avec l'audio du propriétaire (media-adm.js).
 Propriétaire ou admin du groupe uniquement, bot admin requis.
+
+SAM active, dans le groupe, l'effacement automatique pour tout le monde
+de tout message ou sticker reçu, de n'importe qui. SSAM l'arrête.
+Propriétaire ou admin du groupe uniquement, bot admin requis. L'état est
+gardé sur disque et survit aux redémarrages.
 
 Les stickers sont supprimés automatiquement, sans commande.
 Le bot doit être **admin du groupe** pour bn8, FRG, OVG et la suppression des stickers.

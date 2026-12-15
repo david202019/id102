@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm adm
+// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm adm SAM SSAM
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import { admAudio } from './media-adm.js'
@@ -289,6 +289,17 @@ async function convertSticker (id, mode) {
 // Cache des clés de messages reçus, pour VC (effacer le chat pour tout le
 // monde). Le bot ne peut effacer que les messages qu'il a vus passer
 // pendant qu'il tournait ; les PDF et PPTX sont épargnés.
+// Mode SAM : dans un groupe où il est actif, tout message ou sticker reçu
+// est effacé pour tout le monde. SSAM l'arrête. État gardé sur disque.
+const SAM_FILE = './tmp/sam.json'
+let samGroups = {}
+try { samGroups = JSON.parse(fs.readFileSync(SAM_FILE, 'utf8')) } catch {}
+function setSam (chatId, on) {
+  if (on) samGroups[chatId] = true
+  else delete samGroups[chatId]
+  try { fs.writeFileSync(SAM_FILE, JSON.stringify(samGroups)) } catch {}
+}
+
 const msgCacheFile = (chatId) => path.join(MSG_DIR, `${String(chatId).replace(/[^a-zA-Z0-9]/g, '_')}.json`)
 
 function documentInfo (msg) {
@@ -329,8 +340,7 @@ function cacheMessageKey (m) {
   } catch (e) { console.log('[IDOSR] cache message :', e?.message || e) }
 }
 
-async function wipeChat (chatId) {
-  const file = msgCacheFile(chatId)
+async function wipeChat (chatId) {  const file = msgCacheFile(chatId)
   let entries = []
   try { entries = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
   const kept = []
@@ -466,6 +476,17 @@ async function startSocket () {
         cacheMessageKey(m)
         await cacheViewOnce(m)
         if (!m.message || m.key.fromMe) continue
+        // Mode SAM actif dans ce groupe : tout message/sticker est effacé
+        // pour tout le monde, sauf SSAM qui arrête le mode.
+        if (samGroups[m.key.remoteJid] && m.key.remoteJid?.endsWith('@g.us')) {
+          const t = getText(m).trim()
+          const c = (t.startsWith(global.prefix) ? t.slice(1).trim() : t).split(/\s+/)[0]?.toLowerCase()
+          if (c !== 'ssam') {
+            await cacheSticker(m)
+            try { await sock.sendMessage(m.key.remoteJid, { delete: m.key }) } catch {}
+            continue
+          }
+        }
         if (await deleteSticker(m)) continue
         await handleCommand(m)
       } catch (e) { console.log('[IDOSR] message :', e?.message || e) }
@@ -482,7 +503,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -522,6 +543,8 @@ stv
 VC
 rm
 adm
+SAM
+SSAM
 menu
 admin`)
     return
@@ -674,6 +697,23 @@ admin`)
     return
   }
 
+  // SAM — activer l'effacement automatique de tout message/sticker du
+  // groupe pour tout le monde. SSAM — l'arrêter.
+  if (cmd === 'sam' || cmd === 'ssam') {
+    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!owner && !await isGroupAdmin(chatId, sender)) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    if (cmd === 'sam' && !await isBotAdmin(chatId)) {
+      await reply('Je dois être admin du groupe pour effacer les messages des autres.')
+      return
+    }
+    setSam(chatId, cmd === 'sam')
+    await ack()
+    return
+  }
+
   // Les commandes suivantes : groupe uniquement, admins + propriétaire uniquement
   const needAdmin = async () => {
     if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return false }
@@ -718,7 +758,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
