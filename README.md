@@ -13,6 +13,7 @@ OVG
 stp
 stv
 VC
+rm
 menu
 admin
 
@@ -29,6 +30,10 @@ Propriétaire ou admin du groupe uniquement, et le bot doit être admin du
 groupe pour effacer les messages des autres. VC ne peut effacer que les
 messages reçus pendant que le bot tournait (cache local), et WhatsApp
 peut refuser les messages trop anciens.
+
+rm efface le message cité pour tout le monde, des deux côtés.
+Propriétaire ou admin du groupe uniquement, et le bot doit être admin du
+groupe pour effacer le message de quelqu'un d'autre.
 
 Les stickers sont supprimés automatiquement, sans commande.
 Le bot doit être **admin du groupe** pour bn8, FRG, OVG et la suppression des stickers.

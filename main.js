@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC
+// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import makeWASocket, {
@@ -477,7 +477,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -511,6 +511,7 @@ OVG
 stp
 stv
 VC
+rm
 menu
 admin`)
     return
@@ -595,6 +596,44 @@ admin`)
     return
   }
 
+  // rm — effacer le message cité pour tout le monde (des deux côtés).
+  // Propriétaire, ou admin du groupe. En groupe, le bot doit être admin
+  // pour effacer le message de quelqu'un d'autre ; en privé, WhatsApp ne
+  // permet d'effacer pour tout le monde que ses propres messages.
+  if (cmd === 'rm') {
+    if (!quoted?.stanzaId) { await reply('Réponds au message à effacer, puis écris rm'); return }
+    if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    const fromMe = !!quoted.participant && digitsOf(quoted.participant) === digitsOf(sock.user?.id)
+    if (isGroup && !fromMe && !await isBotAdmin(chatId)) {
+      await reply('Je dois être admin du groupe pour effacer le message de quelqu’un d’autre.')
+      return
+    }
+    try {
+      await sock.sendMessage(chatId, {
+        delete: {
+          remoteJid: chatId,
+          id: quoted.stanzaId,
+          fromMe,
+          participant: quoted.participant || undefined
+        }
+      })
+      // Retirer aussi du cache VC pour ne pas retenter plus tard.
+      try {
+        const file = msgCacheFile(chatId)
+        const entries = JSON.parse(fs.readFileSync(file, 'utf8'))
+        fs.writeFileSync(file, JSON.stringify(entries.filter(e => e.id !== quoted.stanzaId)))
+      } catch {}
+      await ack()
+    } catch (e) {
+      console.log('[IDOSR] rm :', e?.message || e)
+      await reply('Impossible d’effacer ce message pour tout le monde.')
+    }
+    return
+  }
+
   // Les commandes suivantes : groupe uniquement, admins + propriétaire uniquement
   const needAdmin = async () => {
     if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return false }
@@ -639,7 +678,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
