@@ -1183,6 +1183,92 @@ admin`)
     return
   }
 
+  // reboot — propriétaire uniquement : git pull (mise à jour) puis
+  // redémarrage du bot, avec message « att 🔄 » devenu « Done ✅ ».
+  if (cmd === 'reboot') {
+    if (!owner) {
+      await reply('Cette commande est réservée au propriétaire.')
+      return
+    }
+    const notice = await sock.sendMessage(chatId, { text: 'att 🔄' })
+    if (notice?.key?.id) {
+      fs.writeFileSync('./tmp/reboot-pending.json', JSON.stringify({ chatId, id: notice.key.id }))
+    }
+    try {
+      const { stdout } = await execFileAsync('git', ['pull'], { timeout: 60000 })
+      console.log('[IDOSR] reboot git pull :', stdout.trim())
+    } catch (e) {
+      console.log('[IDOSR] reboot git pull :', e.message)
+    }
+    setTimeout(() => process.exit(1), 1000)
+    return
+  }
+
+  // stop — propriétaire uniquement : fermer le groupe et expulser tous
+  // les membres d'un coup (sauf le bot et le propriétaire).
+  if (cmd === 'stop') {
+    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!owner) { await reply('Cette commande est réservée au propriétaire.'); return }
+    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour expulser les membres.'); return }
+    await ack()
+    try { await sock.groupSettingUpdate(chatId, 'announcement') } catch {}
+    try {
+      const meta = await sock.groupMetadata(chatId)
+      const botDigits = digitsOf(sock.user?.id)
+      const targets = meta.participants
+        .map(p => p.id)
+        .filter(id => digitsOf(id) !== botDigits && !isOwnerJid(id))
+      if (targets.length) {
+        await sock.groupParticipantsUpdate(chatId, targets, 'remove')
+      }
+      console.log(`[IDOSR] stop dans ${chatId} : ${targets.length} membres expulsés, groupe fermé`)
+    } catch (e) {
+      console.log('[IDOSR] stop :', e?.message || e)
+      await reply("Impossible d'expulser tous les membres.")
+    }
+    return
+  }
+
+  // add — ajouter jusqu'à 100 membres d'un coup : commande « add » puis
+  // un numéro par ligne (indicatif pays, sans +), dans un seul message.
+  // Ajout par lots de 20, une minute entre chaque lot.
+  if (cmd === 'add') {
+    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!owner && !await isGroupAdmin(chatId, sender)) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour ajouter des membres.'); return }
+    const numbers = [...new Set(text.split('\n').slice(1)
+      .map(l => l.replace(/\D/g, ''))
+      .filter(n => n.length >= 7 && n.length <= 15))].slice(0, 100)
+    if (!numbers.length) {
+      await reply('Utilisation : add, puis un numéro par ligne, indicatif pays sans +.')
+      return
+    }
+    await ack()
+    ;(async () => {
+      let added = 0
+      let failed = 0
+      for (let i = 0; i < numbers.length; i += 20) {
+        const batch = numbers.slice(i, i + 20).map(n => `${n}@s.whatsapp.net`)
+        try {
+          const res = await sock.groupParticipantsUpdate(chatId, batch, 'add')
+          for (const r of res || []) {
+            if (String(r.status) === '200') added++
+            else failed++
+          }
+        } catch (e) {
+          console.log('[IDOSR] add :', e?.message || e)
+          failed += batch.length
+        }
+        if (i + 20 < numbers.length) await new Promise(r => setTimeout(r, 60000))
+      }
+      await reply(`Ajout terminé : ${added} ajoutés, ${failed} échecs (confidentialité ou numéro invalide).`)
+    })()
+    return
+  }
+
   // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
