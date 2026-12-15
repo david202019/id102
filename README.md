@@ -80,6 +80,6 @@ Les stickers sont supprimés automatiquement. Exécution confirmée par réactio
 
 <div align="center">
 
-`> crafted by s7_osly — IDOSR · Systèmes & Réseaux`
+`> IDOSR · Systèmes & Réseaux` — Instagram : [@s7_osly](https://instagram.com/s7_osly)
 
 </div>
