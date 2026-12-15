@@ -1,6 +1,7 @@
 # IDOSR — Bot WhatsApp minimal
 
-Bot WhatsApp (Baileys) créé de zéro, avec seulement 7 commandes, sans préfixe.
+Bot WhatsApp (Baileys) créé de zéro, commandes sans préfixe.
+Liaison normale par code d'appairage uniquement, sans QR.
 
 ## Commandes
 
@@ -9,8 +10,18 @@ vi
 bn8
 FRG
 OVG
+stp
+stv
 menu
 admin
+
+stp convertit le dernier sticker reçu (ou le sticker cité) en image.
+stv convertit le dernier sticker reçu (ou le sticker cité), avec ou sans
+son, en vidéo. La conversion utilise ffmpeg dans Termux
+(`pkg install ffmpeg` une fois).
+
+Quand une commande est exécutée, le bot réagit 🚩 au message de la
+commande et répond « حاضر يا مولاي », sans expliquer ce qu'il a fait.
 
 Les stickers sont supprimés automatiquement, sans commande.
 Le bot doit être **admin du groupe** pour bn8, FRG, OVG et la suppression des stickers.

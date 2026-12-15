@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi bn8 FRG OVG menu admin
+// Commandes : pfp vi bn8 FRG OVG menu admin stp stv
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import makeWASocket, {
@@ -17,11 +17,16 @@ import pino from 'pino'
 // pour que le mode code marche sans npm install après un git pull.
 import fs from 'fs'
 import path from 'path'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
+const execFileAsync = promisify(execFile)
 
 const SESSION = global.sessionFolder || 'id102Session'
 const VO_DIR = './tmp/viewonce'
+const STK_DIR = './tmp/stickers'
 const FALLBACK_WA_VERSION = [2, 3000, 1058389374]
 fs.mkdirSync(VO_DIR, { recursive: true })
+fs.mkdirSync(STK_DIR, { recursive: true })
 
 const digitsOf = (jid = '') => String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
 const isOwnerJid = (jid = '') => (global.owner || []).includes(digitsOf(jid))
@@ -49,7 +54,7 @@ async function isOwnerInChat (chatId, sender, isGroup, m) {
   } catch { return false }
 }
 
-const useQR = process.argv.includes('qr')
+const useQR = false // liaison normale par code d'appairage uniquement, sans QR
 let sock = null
 let pairingTries = 0
 let pairingPrinted = false
@@ -135,15 +140,68 @@ async function cacheViewOnce (m) {
   }
 }
 
-// Tout sticker (normal, animé, lottie, éphémère...) est supprimé automatiquement, sans commande.
+// Tout sticker (normal, animé, lottie, audio, éphémère...) est supprimé
+// automatiquement, sans commande. Avant suppression, il est mis en cache
+// pour que stp (sticker -> image) et stv (sticker -> vidéo) puissent le
+// convertir après coup, puisque le sticker disparaît du groupe.
+function extractSticker (msg) {
+  if (!msg) return null
+  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message ||
+    msg.viewOnceMessageV2?.message || msg.deviceSentMessage?.message || msg
+  if (inner.stickerMessage) return inner.stickerMessage
+  // Sticker audio : audioStickerMessage > message > stickerMessage (+ audioMessage intégré)
+  const audioInner = inner.audioStickerMessage?.message
+  if (audioInner?.stickerMessage) return audioInner.stickerMessage
+  const lottieInner = inner.lottieStickerMessage?.message
+  if (lottieInner?.stickerMessage) return lottieInner.stickerMessage
+  return null
+}
+
 function isSticker (m) {
   const msg = m.message || {}
   const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg
   return !!(inner.stickerMessage || inner.lottieStickerMessage || inner.audioStickerMessage || inner.audioStickerPackMessage || inner.stickerPackMessage)
 }
 
+async function downloadToBuffer (mediaMsg, type) {
+  const stream = await downloadContentFromMessage(mediaMsg, type)
+  const chunks = []
+  for await (const chunk of stream) chunks.push(chunk)
+  return Buffer.concat(chunks)
+}
+
+async function cacheSticker (m) {
+  try {
+    const sticker = extractSticker(m.message)
+    if (!sticker?.mediaKey) return
+    const buffer = await downloadToBuffer(sticker, 'sticker')
+    if (!buffer?.length) return
+    const id = m.key.id
+    fs.writeFileSync(path.join(STK_DIR, `${id}.webp`), buffer)
+    let hasAudio = false
+    if (sticker.audioMessage?.mediaKey) {
+      try {
+        const audio = await downloadToBuffer(sticker.audioMessage, 'audio')
+        if (audio?.length) { fs.writeFileSync(path.join(STK_DIR, `${id}.ogg`), audio); hasAudio = true }
+      } catch (e) { console.log('[IDOSR] cache audio sticker :', e?.message || e) }
+    }
+    const isAnimated = !!sticker.isAnimated || buffer.includes(Buffer.from('ANIM'))
+    fs.writeFileSync(path.join(STK_DIR, `${id}.json`), JSON.stringify({
+      chatId: m.key.remoteJid, at: Date.now(), mimetype: sticker.mimetype || 'image/webp', isAnimated, hasAudio
+    }))
+    const files = fs.readdirSync(STK_DIR).filter(f => f.endsWith('.webp')).sort()
+    while (files.length > 50) {
+      const old = files.shift()
+      for (const ext of ['.webp', '.ogg', '.json']) {
+        try { fs.unlinkSync(path.join(STK_DIR, old.replace('.webp', ext))) } catch {}
+      }
+    }
+  } catch (e) { console.log('[IDOSR] cache sticker :', e?.message || e) }
+}
+
 async function deleteSticker (m) {
   if (!isSticker(m)) return false
+  await cacheSticker(m)
   try {
     await sock.sendMessage(m.key.remoteJid, { delete: m.key })
     console.log('[IDOSR] Sticker supprimé automatiquement dans', m.key.remoteJid)
@@ -151,6 +209,78 @@ async function deleteSticker (m) {
     console.log('[IDOSR] Suppression sticker impossible (bot admin du groupe ?) :', e?.message || e)
   }
   return true
+}
+
+// Retrouve le sticker à convertir : celui cité, sinon le dernier reçu dans ce chat.
+async function findSticker (chatId, quoted) {
+  if (quoted?.stanzaId && fs.existsSync(path.join(STK_DIR, `${quoted.stanzaId}.webp`))) {
+    return quoted.stanzaId
+  }
+  // Sticker cité encore présent (pas encore supprimé) : on le télécharge.
+  const quotedSticker = extractSticker(quoted?.message)
+  if (quotedSticker?.mediaKey && quoted?.stanzaId) {
+    try {
+      const buffer = await downloadToBuffer(quotedSticker, 'sticker')
+      if (buffer?.length) {
+        fs.writeFileSync(path.join(STK_DIR, `${quoted.stanzaId}.webp`), buffer)
+        let hasAudio = false
+        if (quotedSticker.audioMessage?.mediaKey) {
+          try {
+            const audio = await downloadToBuffer(quotedSticker.audioMessage, 'audio')
+            if (audio?.length) { fs.writeFileSync(path.join(STK_DIR, `${quoted.stanzaId}.ogg`), audio); hasAudio = true }
+          } catch {}
+        }
+        fs.writeFileSync(path.join(STK_DIR, `${quoted.stanzaId}.json`), JSON.stringify({
+          chatId, at: Date.now(), mimetype: quotedSticker.mimetype || 'image/webp',
+          isAnimated: !!quotedSticker.isAnimated || buffer.includes(Buffer.from('ANIM')), hasAudio
+        }))
+        return quoted.stanzaId
+      }
+    } catch (e) { console.log('[IDOSR] sticker cité :', e?.message || e) }
+  }
+  try {
+    const metas = fs.readdirSync(STK_DIR).filter(f => f.endsWith('.json'))
+      .map(f => ({ f, meta: JSON.parse(fs.readFileSync(path.join(STK_DIR, f), 'utf8')) }))
+      .filter(x => x.meta.chatId === chatId)
+      .sort((a, b) => (b.meta.at || 0) - (a.meta.at || 0))
+    if (metas.length) return metas[0].f.replace('.json', '')
+  } catch {}
+  return null
+}
+
+// Conversion via ffmpeg (Termux : pkg install ffmpeg). Sans ffmpeg,
+// stp envoie le webp tel quel en image ; stv ne peut pas convertir.
+async function convertSticker (id, mode) {
+  const base = path.join(STK_DIR, id)
+  const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
+  const input = `${base}.webp`
+  if (mode === 'image') {
+    const out = `${base}.png`
+    try {
+      await execFileAsync('ffmpeg', ['-y', '-i', input, '-frames:v', '1', out])
+      return { buffer: fs.readFileSync(out), kind: 'image' }
+    } catch {
+      return { buffer: fs.readFileSync(input), kind: 'image' }
+    }
+  }
+  const out = `${base}.mp4`
+  const scale = 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p'
+  const audio = meta.hasAudio && fs.existsSync(`${base}.ogg`) ? `${base}.ogg` : null
+  let args
+  if (audio) {
+    // Sticker avec son : image/anim en boucle + piste audio, durée = audio.
+    args = ['-y', '-stream_loop', '-1', '-i', input, '-i', audio,
+      '-map', '0:v', '-map', '1:a', '-vf', scale, '-c:v', 'libx264', '-c:a', 'aac',
+      '-shortest', '-movflags', '+faststart', out]
+  } else if (meta.isAnimated) {
+    args = ['-y', '-i', input, '-vf', scale, '-c:v', 'libx264', '-an',
+      '-movflags', '+faststart', out]
+  } else {
+    args = ['-y', '-loop', '1', '-t', '3', '-i', input, '-vf', scale,
+      '-c:v', 'libx264', '-an', '-movflags', '+faststart', out]
+  }
+  await execFileAsync('ffmpeg', args)
+  return { buffer: fs.readFileSync(out), kind: 'video' }
 }
 
 function getText (m) {
@@ -202,16 +332,13 @@ async function handleSessionInvalid () {
 async function startSocket () {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION)
   const version = await getVersion()
-  console.log('[IDOSR] Identité :', (state.creds?.registered || process.argv.includes('android')) ? 'Android (view-once)' : 'Web (appairage)')
+  console.log('[IDOSR] Identité : Web (code d’appairage)')
   sock = makeWASocket({
     version,
     auth: state,
     printQRInTerminal: false,
-    // Appairage en identité web (le code d'appairage est refusé en identité
-    // Android : bad-request), puis reconnexion en identité Android une fois
-    // la session enregistrée : WhatsApp ne livre le view-once qu'aux
-    // compagnons Android, pas aux compagnons web (média vide).
-    browser: (state.creds?.registered || process.argv.includes('android')) ? ['Android', 'Android', '13'] : Browsers.ubuntu('Chrome'),
+    // Liaison normale : code d'appairage, identité web, sans QR.
+    browser: Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
@@ -219,15 +346,7 @@ async function startSocket () {
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update
     if (qr) {
-      if (useQR) {
-        // Mode QR : scanne le QR avec WhatsApp > Appareils liés > Lier un appareil
-        pairingPrinted = true
-        console.log('\n[QR] Scanne ce code avec WhatsApp :\n')
-        const { default: qrcode } = await import('qrcode-terminal')
-        qrcode.generate(qr, { small: true })
-      } else if (!pairingPrinted) {
-        await requestPairingCode()
-      }
+      if (!pairingPrinted) await requestPairingCode()
     }
     if (connection === 'open') {
       hadValidSession = true
@@ -282,14 +401,24 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
   const owner = await isOwnerInChat(chatId, sender, isGroup, m)
+  // Confirmation d'exécution : réaction 🚩 sur le message de la commande
+  // et réponse « حاضر يا مولاي », sans expliquer ce qui a été fait.
+  const ack = async () => {
+    try { await sock.sendMessage(chatId, { react: { text: '🚩', key: m.key } }) } catch {}
+    await reply('حاضر يا مولاي')
+  }
+  const reactOnly = async () => {
+    try { await sock.sendMessage(chatId, { react: { text: '🚩', key: m.key } }) } catch {}
+  }
 
   // .menu — tout le monde : message exact demandé
   if (cmd === 'menu') {
+    await reactOnly()
     await sock.sendMessage(chatId, { text: 'سير تحوا او9' }, { quoted: m })
     return
   }
@@ -297,11 +426,14 @@ async function handleCommand (m) {
   // .admin — ouvre le menu des commandes
   if (cmd === 'admin') {
     if (!owner) { console.log('[IDOSR] admin refusé, expéditeur :', sender, m.key.participantAlt || '', m.key.remoteJidAlt || ''); await reply('dir dyalk aw9 mali 5dam 3ndk hhhh'); return }
+    await reactOnly()
     await reply(`pfp
 vi
 bn8
 FRG
 OVG
+stp
+stv
 menu
 admin`)
     return
@@ -312,7 +444,8 @@ admin`)
     if (!quoted?.participant) { await reply('Réponds au message de la personne dont tu veux la photo de profil, puis écris pfp'); return }
     try {
       const url = await sock.profilePictureUrl(quoted.participant, 'image')
-      await sock.sendMessage(chatId, { image: { url }, caption: 'Photo de profil' }, { quoted: m })
+      await sock.sendMessage(chatId, { image: { url } }, { quoted: m })
+      await ack()
     } catch { await reply('Cette personne n’a pas de photo de profil visible.') }
     return
   }
@@ -336,10 +469,29 @@ admin`)
       if (meta.type === 'video') await sock.sendMessage(chatId, { video: buffer, mimetype: meta.mimetype || 'video/mp4' }, { quoted: m })
       else if (meta.type === 'audio') await sock.sendMessage(chatId, { audio: buffer, mimetype: meta.mimetype || 'audio/ogg', ptt: true }, { quoted: m })
       else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
+      await ack()
       return
     }
     console.log('[IDOSR] vi : aucun média en cache pour', chatId, 'cité :', quoted?.stanzaId || '-')
     await reply('Impossible de récupérer ce média : le bot n’était pas en ligne quand il a été envoyé, ou la session doit être ré-appairée en identité Android. Envoie une nouvelle photo vue une fois pendant que le bot est en ligne, puis réponds avec vi.')
+    return
+  }
+
+  // stp — sticker -> image ; stv — sticker (avec ou sans son) -> vidéo.
+  // Le sticker cité, ou le dernier sticker reçu dans ce chat (mis en cache
+  // avant sa suppression automatique).
+  if (cmd === 'stp' || cmd === 'stv') {
+    const id = await findSticker(chatId, quoted)
+    if (!id) { await reply('Aucun sticker trouvé : envoie un sticker, puis écris ' + cmd); return }
+    try {
+      const { buffer, kind } = await convertSticker(id, cmd === 'stp' ? 'image' : 'video')
+      if (kind === 'video') await sock.sendMessage(chatId, { video: buffer, mimetype: 'video/mp4' }, { quoted: m })
+      else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
+      await ack()
+    } catch (e) {
+      console.log('[IDOSR] conversion sticker :', e?.message || e)
+      await reply('Conversion impossible : installe ffmpeg dans Termux (pkg install ffmpeg), puis réessaie.')
+    }
     return
   }
 
@@ -362,7 +514,7 @@ admin`)
     if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour expulser quelqu’un.'); return }
     try {
       await sock.groupParticipantsUpdate(chatId, [target], 'remove')
-      await reply(`@${digitsOf(target)} a été expulsé(e) du groupe.`)
+      await ack()
     } catch (e) { await reply('Échec de l’expulsion : ' + (e?.message || 'erreur inconnue')) }
     return
   }
@@ -372,7 +524,7 @@ admin`)
     if (!await needAdmin()) return
     if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour le fermer.'); return }
     await sock.groupSettingUpdate(chatId, 'announcement', true)
-    await reply('Groupe fermé : seuls les admins peuvent écrire.')
+    await ack()
     return
   }
 
@@ -381,13 +533,13 @@ admin`)
     if (!await needAdmin()) return
     if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour l’ouvrir.'); return }
     await sock.groupSettingUpdate(chatId, 'announcement', false)
-    await reply('Groupe ouvert : tout le monde peut écrire.')
+    await ack()
     return
   }
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
