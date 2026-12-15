@@ -5,3 +5,4 @@ tmp/
 *.log
 local.json
 cookies.txt
+gemini-key.txt

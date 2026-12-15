@@ -1115,6 +1115,36 @@ admin`)
       .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"').replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, ' ').trim()
     const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 'Accept-Language': 'ar,fr,en;q=0.9' }
+    // 0) Gemini avec recherche Google, si une clé gratuite est dans
+    // gemini-key.txt (fichier local du téléphone, jamais sur GitHub).
+    // ggl = réponse détaillée, ggl5 = étapes seulement, dans la langue
+    // et le dialecte de la question.
+    const geminiKey = fs.existsSync('./gemini-key.txt') ? fs.readFileSync('./gemini-key.txt', 'utf8').trim() : ''
+    if (geminiKey) {
+      try {
+        const prompt = cmd === 'ggl5'
+          ? `Réponds dans la même langue et le même dialecte que la question, uniquement avec les étapes ou points essentiels, numérotés, sans explication. Question : ${query}`
+          : `Cherche sur le web et réponds en détail, étape par étape avec l'explication de chaque étape, dans la même langue et le même dialecte que la question. Question : ${query}`
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            tools: [{ google_search: {} }]
+          })
+        })
+        const data = await res.json()
+        const answer = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim()
+        if (answer) {
+          await reply(answer)
+          await ack()
+          return
+        }
+        console.log('[IDOSR] ggl gemini :', JSON.stringify(data?.error || data).slice(0, 200))
+      } catch (e) {
+        console.log('[IDOSR] ggl gemini :', e.message)
+      }
+    }
     // 1) Brave Search : résultats web pertinents, toutes les langues.
     try {
       const res = await fetch(`https://search.brave.com/search?q=${encodeURIComponent(query)}&source=web`, { headers: UA })
