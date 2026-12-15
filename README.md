@@ -14,6 +14,7 @@ stp
 stv
 VC
 rm
+adm
 menu
 admin
 
@@ -35,6 +36,10 @@ peut refuser les messages trop anciens.
 rm efface le message cité pour tout le monde, des deux côtés.
 Propriétaire ou admin du groupe uniquement, et le bot doit être admin du
 groupe pour effacer le message de quelqu'un d'autre.
+
+adm @personne promeut la personne taguée admin du groupe, puis envoie sa
+photo de profil avec l'audio du propriétaire (media-adm.js).
+Propriétaire ou admin du groupe uniquement, bot admin requis.
 
 Les stickers sont supprimés automatiquement, sans commande.
 Le bot doit être **admin du groupe** pour bn8, FRG, OVG et la suppression des stickers.

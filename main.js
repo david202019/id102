@@ -1,7 +1,8 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm
+// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm adm
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
+import { admAudio } from './media-adm.js'
 import makeWASocket, {
   useMultiFileAuthState,
   fetchLatestWaWebVersion,
@@ -369,6 +370,10 @@ function getQuoted (m) {
   return { message: ctx.quotedMessage, stanzaId: ctx.stanzaId, participant: ctx.participant, mentionedJid: ctx.mentionedJid || [] }
 }
 
+function getMentioned (m) {
+  return m.message?.extendedTextMessage?.contextInfo?.mentionedJid || []
+}
+
 async function isGroupAdmin (chatId, jid) {
   try {
     const meta = await sock.groupMetadata(chatId)
@@ -477,7 +482,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -516,6 +521,7 @@ stp
 stv
 VC
 rm
+adm
 menu
 admin`)
     return
@@ -637,6 +643,37 @@ admin`)
     return
   }
 
+  // adm — promouvoir la personne taguée (@) admin du groupe, puis envoyer
+  // sa photo de profil avec l'audio du propriétaire.
+  if (cmd === 'adm') {
+    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!owner && !await isGroupAdmin(chatId, sender)) {
+      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      return
+    }
+    const targetRaw = getMentioned(m)[0] || quoted?.participant
+    if (!targetRaw) { await reply('Tag la personne avec @, puis écris adm'); return }
+    const target = jidNormalizedUser(targetRaw)
+    if (!await isBotAdmin(chatId)) {
+      await reply('Je dois être admin du groupe pour promouvoir quelqu’un.')
+      return
+    }
+    try {
+      await sock.groupParticipantsUpdate(chatId, [target], 'promote')
+    } catch (e) {
+      console.log('[IDOSR] adm :', e?.message || e)
+      await reply('Impossible de promouvoir cette personne.')
+      return
+    }
+    try {
+      const url = await sock.profilePictureUrl(target, 'image')
+      await sock.sendMessage(chatId, { image: { url }, mentions: [target] }, { quoted: m })
+    } catch {}
+    await sock.sendMessage(chatId, { audio: admAudio, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m })
+    await ack()
+    return
+  }
+
   // Les commandes suivantes : groupe uniquement, admins + propriétaire uniquement
   const needAdmin = async () => {
     if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return false }
@@ -681,7 +718,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
