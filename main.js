@@ -582,9 +582,17 @@ async function startSocket () {
     }
   })
 
-  sock.ev.on('messages.upsert', async ({ messages }) => {
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
     for (const m of messages) {
       try {
+        // Messages reçus pendant que le bot était éteint, livrés à la
+        // reconnexion (type append) : on les met en cache pour VC/ndlt,
+        // sans exécuter de commande ni supprimer de sticker en retard.
+        if (type === 'append') {
+          cacheMessageKey(m)
+          await cacheAntiDelete(m)
+          continue
+        }
         // ndlt : l'expéditeur efface son message pour tout le monde
         const proto = m.message?.protocolMessage
         if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
