@@ -885,21 +885,45 @@ admin`)
   // pkg install -y yt-dlp ffmpeg), avec repli en téléchargement direct
   // pour les liens directs vers une image ou une vidéo.
   if (cmd === 'play') {
-    const url = text.trim().split(/\s+/)[1]
+    let url = text.trim().split(/\s+/)[1]
     if (!url || !/^https?:\/\//i.test(url)) {
       await reply('Utilisation : play <lien>')
       return
     }
+    // Les liens de partage Instagram (/share/...) sont résolus vers le lien
+    // direct du reel/post : yt-dlp et gallery-dl y arrivent mieux.
+    if (/instagram\.com\/share\//i.test(url)) {
+      try {
+        const res = await fetch(url, { redirect: 'follow' })
+        if (res.url && /instagram\.com\/(reel|p|tv)\//i.test(res.url)) {
+          url = res.url.split('?')[0]
+        }
+      } catch {}
+    }
+    // Cookies optionnels, uniquement sur le téléphone : si un fichier
+    // cookies.txt existe dans le dossier du bot, il est passé à yt-dlp et
+    // gallery-dl (Instagram bloque souvent les téléchargements anonymes).
+    // Il ne doit jamais être partagé ni mis sur GitHub (.gitignore).
+    const cookies = fs.existsSync('./cookies.txt') ? './cookies.txt' : null
     const outBase = `${STK_DIR}/play-${Date.now()}`
+    const outName = path.basename(outBase)
     let file = null
     try {
       await execFileAsync('yt-dlp', [
         '--no-playlist', '--max-filesize', '50M',
-        '-f', 'best[height<=720][ext=mp4]/best[height<=720]/best',
+        // YouTube exige un runtime JavaScript ; Node est déjà dans Termux.
+        '--js-runtimes', 'node',
+        ...(cookies ? ['--cookies', cookies] : []),
+        '-f', 'bv*[height<=720]+ba/b[height<=720]/b',
+        '--merge-output-format', 'mp4',
         '-o', `${outBase}.%(ext)s`, url
       ], { timeout: 180000 })
-      file = fs.readdirSync(STK_DIR).filter(f => f.startsWith(`play-`)).map(f => `${STK_DIR}/${f}`)
-        .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]
+      // Uniquement le fichier de CE téléchargement, jamais un ancien
+      // fichier play-* resté dans le dossier, ni un .part incomplet.
+      file = fs.readdirSync(STK_DIR)
+        .filter(f => f.startsWith(`${outName}.`) && !/\.(part|ytdl|temp)$/i.test(f))
+        .map(f => `${STK_DIR}/${f}`)
+        .sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0] || null
     } catch (e) {
       console.log('[IDOSR] yt-dlp :', e.message)
     }
@@ -907,10 +931,14 @@ admin`)
       // Repli gallery-dl : images et galeries (Instagram, X, Pinterest...)
       try {
         const dir = `${outBase}-dir`
-        await execFileAsync('gallery-dl', ['-d', dir, '--range', '1', url], { timeout: 120000 })
+        await execFileAsync('gallery-dl', [
+          '-d', dir, '--range', '1',
+          ...(cookies ? ['--cookies', cookies] : []),
+          url
+        ], { timeout: 120000 })
         const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e =>
           e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`])
-        file = walk(dir)[0] || null
+        file = walk(dir).filter(f => !/\.(part|temp)$/i.test(f))[0] || null
       } catch (e) {
         console.log('[IDOSR] gallery-dl :', e.message)
       }
@@ -927,10 +955,27 @@ admin`)
       } catch {}
     }
     if (!file || !fs.existsSync(file)) {
-      await reply("Impossible de télécharger ce lien. Vérifiez que yt-dlp est installé : pkg install -y yt-dlp ffmpeg")
+      if (/instagram\.com/i.test(url) && !cookies) {
+        await reply("Instagram bloque ce téléchargement sans connexion. Mettez un fichier cookies.txt (exporté depuis votre navigateur connecté à Instagram) dans le dossier du bot sur le téléphone, puis réessayez. Ne partagez jamais ce fichier.")
+      } else {
+        await reply("Impossible de télécharger ce lien. Vérifiez que yt-dlp est installé : pkg install -y yt-dlp ffmpeg")
+      }
       return
     }
     try {
+      // WhatsApp lit le mp4 : un webm/mkv/mov téléchargé est remuxé en mp4.
+      if (/\.(webm|mkv|mov)$/i.test(file)) {
+        const mp4 = `${outBase}.mp4`
+        try {
+          await execFileAsync('ffmpeg', ['-y', '-i', file, '-c', 'copy', mp4], { timeout: 120000 })
+          if (fs.existsSync(mp4) && fs.statSync(mp4).size > 0) {
+            try { fs.unlinkSync(file) } catch {}
+            file = mp4
+          }
+        } catch (e) {
+          console.log('[IDOSR] play remux :', e.message)
+        }
+      }
       const buffer = fs.readFileSync(file)
       if (/\.(jpe?g|png|webp)$/i.test(file)) {
         await sock.sendMessage(chatId, { image: buffer })
@@ -943,6 +988,10 @@ admin`)
       await reply("Le fichier est téléchargé mais l'envoi a échoué (trop gros ?).")
     } finally {
       try { fs.unlinkSync(file) } catch {}
+      try { fs.rmSync(`${outBase}-dir`, { recursive: true, force: true }) } catch {}
+      for (const f of fs.readdirSync(STK_DIR).filter(f => f.startsWith(`${outName}.`))) {
+        try { fs.unlinkSync(`${STK_DIR}/${f}`) } catch {}
+      }
     }
     return
   }
