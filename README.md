@@ -66,6 +66,19 @@ Ou directement dans le groupe, en tant que propriétaire : `reboot` — le bot s
 
 Les stickers sont supprimés automatiquement. Exécution confirmée par réaction 🆔 (`VC`/`rm`/`rmp` : ✔️).
 
+## 🧠 Compétences
+
+| Domaine | Essentiel |
+|---|---|
+| **Systèmes & Réseaux** | TCP/IP · VLAN · OSPF · DHCP/DNS · Cisco · Packet Tracer / GNS3 |
+| **Linux / Windows** | Fedora · Apache · Samba · Active Directory (bases) |
+| **Virtualisation** | VMware Workstation · VirtualBox · Kali / Fedora VM |
+| **Cybersécurité** | Kali Linux · sécurité réseau & système |
+| **Dev & IA** | JavaScript · Python · Bash · HTML/CSS · API · IA |
+| **Outils** | GitHub · Netlify · Supabase · Termux |
+
+> Cisco CCNA 200-301 · Introduction to Cybersecurity · AI for Beginners
+
 ## 🔐 Sécurité
 
 - Ne partage **jamais** le dossier `id102Session/` : c'est la clé de liaison du bot.
