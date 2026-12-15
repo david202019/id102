@@ -22,8 +22,6 @@ ndlt
 sdlt
 play
 m3
-ggl
-ggl5
 reboot
 menu
 admin

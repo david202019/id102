@@ -661,7 +661,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'ggl', 'ggl5', 'reboot']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -1118,149 +1118,6 @@ admin`)
     return
   }
 
-  // ggl <recherche> — résultats détaillés ; ggl5 <recherche> — résumé
-  // court, les étapes/points seulement. Recherche DuckDuckGo, sans clé.
-  if (cmd === 'ggl' || cmd === 'ggl5') {
-    const query = text.trim().split(/\s+/).slice(1).join(' ').slice(0, 300)
-    if (!query) {
-      await reply(`Utilisation : ${cmd} <recherche>`)
-      return
-    }
-    let results = []
-    const clean = s => (s || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '')
-      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"').replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, ' ').trim()
-    const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 'Accept-Language': 'ar,fr,en;q=0.9' }
-    // 1) Brave Search : résultats web pertinents, toutes les langues.
-    try {
-      const res = await fetch(`https://search.brave.com/search?q=${encodeURIComponent(query)}&source=web`, { headers: UA })
-      const html = await res.text()
-      const blocks = [...html.matchAll(/<a[^>]+href="(https?:\/\/[^"]+)"[^>]*class="[^"]*svelte[^"]*"[^>]*>(.*?)<\/a>/gs)]
-      const titles = [...html.matchAll(/<div[^>]+class="[^"]*title[^"]*"[^>]*>(.*?)<\/div>/gs)]
-      const snippets = [...html.matchAll(/<div[^>]+class="[^"]*snippet[^"]*"[^>]*>(.*?)<\/div>/gs)]
-      const seen = new Set()
-      for (let i = 0; i < titles.length && results.length < 5; i++) {
-        const title = clean(titles[i][1])
-        const link = blocks.find(b => clean(b[2]).includes(title.slice(0, 20)))?.[1] || ''
-        if (!title || seen.has(title)) continue
-        seen.add(title)
-        results.push({ title, link, snippet: clean(snippets[i]?.[1] || '') })
-      }
-    } catch (e) {
-      console.log('[IDOSR] ggl brave :', e.message)
-    }
-    // 2) Mojeek si Brave ne donne rien.
-    if (!results.length) {
-      try {
-        const res = await fetch(`https://www.mojeek.com/search?q=${encodeURIComponent(query)}`, { headers: UA })
-        const html = await res.text()
-        results = [...html.matchAll(/<h2><a[^>]+href="([^"]+)"[^>]*>(.*?)<\/a><\/h2>\s*<p class="s">(.*?)<\/p>/gs)]
-          .slice(0, 5)
-          .map(m => ({ title: clean(m[2]), link: m[1], snippet: clean(m[3]) }))
-          .filter(r => r.title)
-      } catch (e) {
-        console.log('[IDOSR] ggl mojeek :', e.message)
-      }
-    }
-    // 3) Bing RSS en dernier recours.
-    if (!results.length) {
-      try {
-        const res = await fetch(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`, { headers: UA })
-        const xml = await res.text()
-        results = [...xml.matchAll(/<item>(.*?)<\/item>/gs)].slice(0, 5).map(m => ({
-          title: clean(m[1].match(/<title>(.*?)<\/title>/s)?.[1]),
-          link: clean(m[1].match(/<link>(.*?)<\/link>/s)?.[1]),
-          snippet: clean(m[1].match(/<description>(.*?)<\/description>/s)?.[1])
-        })).filter(r => r.title && r.link)
-      } catch (e) {
-        console.log('[IDOSR] ggl bing :', e.message)
-      }
-    }
-    // 2) DuckDuckGo HTML si Bing ne donne rien.
-    if (!results.length) {
-      try {
-        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&kl=wt-wt`, { headers: UA })
-        const html = await res.text()
-        const links = [...html.matchAll(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)<\/a>/gs)]
-        const snippets = [...html.matchAll(/<a[^>]+class="result__snippet"[^>]*>(.*?)<\/a>/gs)]
-        results = links.slice(0, 5).map((m, i) => {
-          let link = m[1]
-          const uddg = link.match(/uddg=([^&]+)/)
-          if (uddg) link = decodeURIComponent(uddg[1])
-          return { title: clean(m[2]), link, snippet: clean(snippets[i]?.[1] || '') }
-        }).filter(r => r.title)
-      } catch (e) {
-        console.log('[IDOSR] ggl ddg :', e.message)
-      }
-    }
-    if (!results.length) {
-      await reply("Aucun résultat pour cette recherche.")
-      return
-    }
-    // Gemini gratuit : il résume les résultats web ci-dessus, sans l'outil
-    // Google Search (payant/billing sur les modèles Gemini 3+). La clé reste
-    // dans gemini-key.txt sur le téléphone, jamais sur GitHub. Cooldown par
-    // personne pour que le groupe ne vide pas le quota gratuit d'un coup.
-    const geminiKey = fs.existsSync('./gemini-key.txt') ? fs.readFileSync('./gemini-key.txt', 'utf8').trim() : ''
-    const lastGeminiUse = geminiLastUseBySender.get(sender) || 0
-    if (geminiKey && Date.now() - lastGeminiUse >= 15000) {
-      geminiLastUseBySender.set(sender, Date.now())
-      try {
-        const sources = results.map((r, i) => `[${i + 1}] ${r.title}\n${r.snippet}\n${r.link}`).join('\n\n')
-        const prompt = cmd === 'ggl5'
-          ? `Réponds dans la même langue et le même dialecte que la question, uniquement avec les étapes ou points essentiels, numérotés, sans explication. Utilise seulement les sources ci-dessous et cite-les comme [1], [2]. Si elles ne suffisent pas, dis-le en une phrase.\n\nQuestion : ${query}\n\nSources :\n${sources}`
-          : `Réponds en détail, étape par étape avec l'explication de chaque étape, dans la même langue et le même dialecte que la question. Utilise seulement les sources ci-dessous et cite-les comme [1], [2]. Si elles ne suffisent pas, dis-le clairement au lieu d'inventer.\n\nQuestion : ${query}\n\nSources :\n${sources}`
-        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { maxOutputTokens: cmd === 'ggl5' ? 500 : 1200 }
-          })
-        })
-        const data = await res.json()
-        const answer = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim()
-        if (answer) {
-          const links = cmd === 'ggl' ? `\n\nSources :\n${results.map((r, i) => `[${i + 1}] ${r.link}`).join('\n')}` : ''
-          await reply(answer + links)
-          await ack()
-          return
-        }
-        console.log('[IDOSR] ggl gemini :', JSON.stringify(data?.error || data).slice(0, 200))
-      } catch (e) {
-        console.log('[IDOSR] ggl gemini :', e.message)
-      }
-    }
-    if (cmd === 'ggl5') {
-      await reply(results.map((r, i) => `${i + 1}. ${r.title}`).join('\n'))
-    } else {
-      await reply(results.map((r, i) => `${i + 1}. *${r.title}*\n${r.snippet}\n${r.link}`).join('\n\n'))
-    }
-    await ack()
-    return
-  }
-
-  // reboot — propriétaire uniquement : git pull (mise à jour) puis
-  // redémarrage du bot. Le lanceur index.js relance main.js tout seul.
-  if (cmd === 'reboot') {
-    if (!owner) {
-      await reply('Cette commande est réservée au propriétaire.')
-      return
-    }
-    const notice = await sock.sendMessage(chatId, { text: 'att 🔄' })
-    if (notice?.key?.id) {
-      fs.writeFileSync('./tmp/reboot-pending.json', JSON.stringify({ chatId, id: notice.key.id }))
-    }
-    try {
-      const { stdout } = await execFileAsync('git', ['pull'], { timeout: 60000 })
-      console.log('[IDOSR] reboot git pull :', stdout.trim())
-    } catch (e) {
-      console.log('[IDOSR] reboot git pull :', e.message)
-    }
-    setTimeout(() => process.exit(1), 1000)
-    return
-  }
-
   // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
@@ -1317,7 +1174,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 ggl ggl5 reboot menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 reboot menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
