@@ -645,7 +645,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -690,6 +690,7 @@ w9
 ndlt
 sdlt
 play
+m3
 menu
 admin`)
     return
@@ -999,6 +1000,61 @@ admin`)
     return
   }
 
+  // m3 <lien> — télécharger la musique d'un lien Spotify, YouTube Music
+  // ou YouTube et l'envoyer en audio. Spotify est protégé (DRM) : le bot
+  // lit le titre du morceau puis le récupère sur YouTube via yt-dlp.
+  if (cmd === 'm3') {
+    const url = text.trim().split(/\s+/)[1]
+    if (!url || !/^https?:\/\//i.test(url)) {
+      await reply('Utilisation : m3 <lien>')
+      return
+    }
+    let target = url
+    if (/open\.spotify\.com/i.test(url)) {
+      try {
+        const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(url)}`)
+        const data = await res.json()
+        if (data?.title) target = `ytsearch1:${data.title} audio`
+      } catch {}
+      if (target === url) {
+        await reply("Impossible de lire ce lien Spotify.")
+        return
+      }
+    }
+    const cookies = fs.existsSync('./cookies.txt') ? './cookies.txt' : null
+    const outBase = `${STK_DIR}/m3-${Date.now()}`
+    const outName = path.basename(outBase)
+    let file = null
+    try {
+      await execFileAsync('yt-dlp', [
+        '--no-playlist', '--max-filesize', '50M',
+        '--js-runtimes', 'node',
+        ...(cookies ? ['--cookies', cookies] : []),
+        '-x', '--audio-format', 'm4a', '--audio-quality', '0',
+        '-o', `${outBase}.%(ext)s`, target
+      ], { timeout: 180000 })
+      file = fs.readdirSync(STK_DIR)
+        .filter(f => f.startsWith(`${outName}.`) && !/\.(part|ytdl|temp)$/i.test(f))
+        .map(f => `${STK_DIR}/${f}`)[0] || null
+    } catch (e) {
+      console.log('[IDOSR] m3 yt-dlp :', e.message)
+    }
+    if (!file || !fs.existsSync(file)) {
+      await reply("Impossible de télécharger cette musique. Vérifiez le lien.")
+      return
+    }
+    try {
+      await sock.sendMessage(chatId, { audio: fs.readFileSync(file), mimetype: 'audio/mp4', ptt: false })
+      await ack()
+    } catch (e) {
+      console.log('[IDOSR] m3 envoi :', e.message)
+      await reply("La musique est téléchargée mais l'envoi a échoué.")
+    } finally {
+      try { fs.unlinkSync(file) } catch {}
+    }
+    return
+  }
+
   // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
@@ -1055,7 +1111,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
