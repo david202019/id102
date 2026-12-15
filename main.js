@@ -645,7 +645,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -689,6 +689,7 @@ SSAM
 w9
 ndlt
 sdlt
+play
 menu
 admin`)
     return
@@ -879,6 +880,61 @@ admin`)
     return
   }
 
+  // play <lien> — télécharger la vidéo ou l'image du lien et l'envoyer
+  // dans le chat. Utilise yt-dlp (à installer une fois dans Termux :
+  // pkg install -y yt-dlp ffmpeg), avec repli en téléchargement direct
+  // pour les liens directs vers une image ou une vidéo.
+  if (cmd === 'play') {
+    const url = text.trim().split(/\s+/)[1]
+    if (!url || !/^https?:\/\//i.test(url)) {
+      await reply('Utilisation : play <lien>')
+      return
+    }
+    const outBase = `${STICKER_DIR}/play-${Date.now()}`
+    let file = null
+    try {
+      await execFileAsync('yt-dlp', [
+        '--no-playlist', '--max-filesize', '50M',
+        '-f', 'best[height<=720][ext=mp4]/best[height<=720]/best',
+        '-o', `${outBase}.%(ext)s`, url
+      ], { timeout: 180000 })
+      file = fs.readdirSync(STICKER_DIR).filter(f => f.startsWith(`play-`)).map(f => `${STICKER_DIR}/${f}`)
+        .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]
+    } catch (e) {
+      console.log('[IDOSR] yt-dlp :', e.message)
+    }
+    if (!file) {
+      try {
+        const res = await fetch(url)
+        const type = res.headers.get('content-type') || ''
+        if (res.ok && (type.startsWith('image/') || type.startsWith('video/'))) {
+          const ext = type.startsWith('image/') ? 'jpg' : 'mp4'
+          file = `${outBase}.${ext}`
+          fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()))
+        }
+      } catch {}
+    }
+    if (!file || !fs.existsSync(file)) {
+      await reply("Impossible de télécharger ce lien. Vérifiez que yt-dlp est installé : pkg install -y yt-dlp ffmpeg")
+      return
+    }
+    try {
+      const buffer = fs.readFileSync(file)
+      if (/\.(jpe?g|png|webp)$/i.test(file)) {
+        await sock.sendMessage(chatId, { image: buffer })
+      } else {
+        await sock.sendMessage(chatId, { video: buffer, mimetype: 'video/mp4' })
+      }
+      await ack()
+    } catch (e) {
+      console.log('[IDOSR] play envoi :', e.message)
+      await reply("Le fichier est téléchargé mais l'envoi a échoué (trop gros ?).")
+    } finally {
+      try { fs.unlinkSync(file) } catch {}
+    }
+    return
+  }
+
   // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
@@ -935,7 +991,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).

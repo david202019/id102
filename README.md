@@ -20,6 +20,7 @@ SSAM
 w9
 ndlt
 sdlt
+play
 menu
 admin
 
