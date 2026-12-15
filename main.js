@@ -646,7 +646,7 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'ggl', 'ggl5']
+  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'ggl', 'ggl5', 'reboot']
   if (!COMMANDS.includes(cmd)) return
   const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
@@ -694,6 +694,7 @@ play
 m3
 ggl
 ggl5
+reboot
 menu
 admin`)
     return
@@ -1225,6 +1226,24 @@ admin`)
     return
   }
 
+  // reboot — propriétaire uniquement : git pull (mise à jour) puis
+  // redémarrage du bot. Le lanceur index.js relance main.js tout seul.
+  if (cmd === 'reboot') {
+    if (!owner) {
+      await reply('Cette commande est réservée au propriétaire.')
+      return
+    }
+    await ack()
+    try {
+      const { stdout } = await execFileAsync('git', ['pull'], { timeout: 60000 })
+      console.log('[IDOSR] reboot git pull :', stdout.trim())
+    } catch (e) {
+      console.log('[IDOSR] reboot git pull :', e.message)
+    }
+    setTimeout(() => process.exit(1), 1000)
+    return
+  }
+
   // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
@@ -1281,7 +1300,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 ggl ggl5 menu admin')
+console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 ggl ggl5 reboot menu admin')
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
