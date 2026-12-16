@@ -7,8 +7,10 @@
  ╚════██║   ██╔╝ ╚════╝██║   ██║╚════██║██║    ╚██╔╝
  ███████║   ██║        ╚██████╔╝███████║███████╗██║
  ╚══════╝   ╚═╝         ╚═════╝ ╚══════╝╚══════╝╚═╝
-          IDOSR · WhatsApp Bot
+              WhatsApp Bot
 ```
+
+<img src="assets/s7_osly.png" width="420" alt="s7_osly" />
 
 ![Node](https://img.shields.io/badge/Node-%3E%3D20-e01e1e?style=flat-square&logo=node.js&logoColor=white)
 ![Baileys](https://img.shields.io/badge/Baileys-7.2.1-e01e1e?style=flat-square)
@@ -17,16 +19,34 @@
 
 **Bot WhatsApp personnel, léger et rapide.** Commandes sans préfixe, liaison par code d'appairage, pensé pour tourner 24/7 sur un téléphone (Termux) ou un PC.
 
+Instagram : [@s7_osly](https://instagram.com/s7_osly)
+
 </div>
 
-## ⚡ Installation
+## 🚀 Étapes de déploiement
+
+### Étape 1 : Fork le dépôt
+
+Clique sur **Fork** en haut de cette page pour copier le dépôt sur ton compte GitHub.
+
+### Étape 2 : Installer les prérequis
 
 ```bash
 pkg install -y git nodejs ffmpeg yt-dlp python
 pip install gallery-dl
-git clone مزال مغاديش نعرض البوت
+```
+
+### Étape 3 : Cloner et installer
+
+```bash
+git clone https://github.com/david202019/id102
 cd id102
 npm install
+```
+
+### Étape 4 : Lancer et lier
+
+```bash
 termux-wake-lock
 npm run code
 ```
@@ -40,6 +60,14 @@ cd ~/id102 && git pull && npm run code
 ```
 
 Ou directement dans le groupe, en tant que propriétaire : `reboot` — le bot se met à jour et redémarre tout seul (`att 🔄` → `Done ✅`).
+
+## ⚙️ Fonctionnalités
+
+- Commandes sans préfixe, exécution confirmée par réaction 🆔
+- Suppression automatique des stickers
+- Anti-suppression : tout message effacé est renvoyé par le bot
+- Téléchargement de vidéos/images et de musique depuis un lien
+- Gestion de groupe : expulsion, fermeture, ajout en masse, mention cachée
 
 ## 🧩 Commandes
 
@@ -64,21 +92,6 @@ Ou directement dans le groupe, en tant que propriétaire : `reboot` — le bot s
 | `stop` | Fermer le groupe + expulser tous les membres |
 | `reboot` | Mise à jour + redémarrage (propriétaire) |
 
-Les stickers sont supprimés automatiquement. Exécution confirmée par réaction 🆔 (`VC`/`rm`/`rmp` : ✔️).
-
-## 🧠 Compétences
-
-| Domaine | Essentiel |
-|---|---|
-| **Systèmes & Réseaux** | TCP/IP · VLAN · OSPF · DHCP/DNS · Cisco · Packet Tracer / GNS3 |
-| **Linux / Windows** | Fedora · Apache · Samba · Active Directory (bases) |
-| **Virtualisation** | VMware Workstation · VirtualBox · Kali / Fedora VM |
-| **Cybersécurité** | Kali Linux · pentest · sécurité réseau, système & web |
-| **Dev & IA** | JavaScript · Python · Bash · HTML/CSS · API · IA |
-| **Outils & Cloud** | GitHub · Vercel · Netlify · Render · Cloudflare · Supabase · Termux |
-
-> Cisco CCNA 200-301 · Introduction to Cybersecurity · AI for Beginners
-
 ## 🔐 Sécurité
 
 - Ne partage **jamais** le dossier `id102Session/` : c'est la clé de liaison du bot.
@@ -87,12 +100,16 @@ Les stickers sont supprimés automatiquement. Exécution confirmée par réactio
 
 ## 🛠️ Stack
 
-`Node.js` · `JavaScript` · `Python` · `Bash` · `HTML/CSS` · `Baileys` · `yt-dlp` · `gallery-dl` · `ffmpeg` · `Git` · `Linux` · `Cisco`
+`Node.js` · `JavaScript` · `Baileys` · `yt-dlp` · `gallery-dl` · `ffmpeg`
+
+## ⚠️ Avertissement
+
+Bot non officiel, à usage personnel. L'utilisation de bots WhatsApp non officiels peut entraîner le bannissement du numéro. Utilise-le à tes risques, sans spam.
 
 ---
 
 <div align="center">
 
-`> IDOSR · Systèmes & Réseaux` — Instagram : [@s7_osly](https://instagram.com/s7_osly)
+`s7_osly` — Instagram : [@s7_osly](https://instagram.com/s7_osly)
 
 </div>
