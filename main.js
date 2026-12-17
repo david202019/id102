@@ -896,7 +896,7 @@ admin`)
     try {
       const meta = await sock.groupMetadata(chatId)
       const mentions = (meta.participants || []).map(p => p.id).filter(Boolean)
-      await sock.sendMessage(chatId, { text: '🆔1️⃣0️⃣2️⃣', mentions }, { quoted: m })
+      await sock.sendMessage(chatId, { text: 'lol', mentions }, { quoted: m })
     } catch (e) {
       console.log('[IDOSR] w9 :', e?.message || e)
       await replyErr('Impossible de taguer le groupe.')
