@@ -71,6 +71,7 @@ async function isOwnerInChat (chatId, sender, isGroup, m) {
 // PAIRING=qr-android : identité Android + QR dans le terminal (test vi),
 // sans code d'appairage. Utiliser un SESSION_DIR séparé pour ce test.
 const useQR = process.env.PAIRING === 'qr-android'
+const dynamicAndroid = process.env.PAIRING === 'android-dynamic'
 let sock = null
 let pairingTries = 0
 let pairingPrinted = false
@@ -566,7 +567,8 @@ async function handleSessionInvalid () {
 async function startSocket () {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION)
   const version = await getVersion()
-  console.log(useQR ? '[IDOSR] Identité : Android (QR, test vi)' : '[IDOSR] Identité : Web (code d’appairage)')
+  const registered = !!state.creds?.registered
+  console.log(dynamicAndroid ? `[IDOSR] Identité dynamique : ${registered ? 'Android (session enregistrée, test vi)' : 'Web (appairage)'}` : useQR ? '[IDOSR] Identité : Android (QR, test vi)' : '[IDOSR] Identité : Web (code d’appairage)')
   console.log(`[IDOSR] Session : ${SESSION}`)
   sock = makeWASocket({
     version,
@@ -574,7 +576,7 @@ async function startSocket () {
     printQRInTerminal: false,
     // Défaut : code d'appairage, identité web. PAIRING=qr-android :
     // identité Android (patch-baileys) pour tester la livraison view-once.
-    browser: useQR ? ['Chrome', 'Android', '15'] : Browsers.ubuntu('Chrome'),
+    browser: (useQR || (dynamicAndroid && registered)) ? ['Chrome', 'Android', '15'] : Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
