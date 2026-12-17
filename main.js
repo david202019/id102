@@ -13,7 +13,7 @@ import makeWASocket, {
   downloadContentFromMessage,
   jidNormalizedUser,
   Browsers
-} from '@qadeer-xtech/stablebail'
+} from '@whiskeysockets/baileys'
 import pino from 'pino'
 // qrcode-terminal n'est chargé qu'en mode QR (import dynamique plus bas),
 // pour que le mode code marche sans npm install après un git pull.
@@ -576,7 +576,7 @@ async function startSocket () {
     printQRInTerminal: false,
     // Défaut : code d'appairage, identité web. PAIRING=qr-android :
     // identité Android (patch-baileys) pour tester la livraison view-once.
-    browser: Browsers.androidPhone ? Browsers.androidPhone('Chrome') : ['Chrome', 'Android', '15'],
+    browser: (useQR || (dynamicAndroid && registered)) ? ['Chrome', 'Android', '15'] : Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)

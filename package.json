@@ -2,7 +2,7 @@
   "dependencies": {
     "pino": "^9.0.0",
     "qrcode-terminal": "^0.12.0",
-    "@qadeer-xtech/stablebail": "1.6.0"
+    "@whiskeysockets/baileys": "7.2.1"
   },
   "description": "Bot WhatsApp IDOSR \u2014 commandes minimales : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt menu admin",
   "engines": {
@@ -13,7 +13,8 @@
   "scripts": {
     "code": "node index.js code",
     "start": "node index.js",
-    "patch": "node patch-baileys.js"
+    "patch": "node patch-baileys.js",
+    "postinstall": "node patch-baileys.js"
   },
   "type": "module",
   "version": "1.19.5"
