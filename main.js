@@ -574,7 +574,7 @@ async function startSocket () {
     printQRInTerminal: false,
     // Défaut : code d'appairage, identité web. PAIRING=qr-android :
     // identité Android (patch-baileys) pour tester la livraison view-once.
-    browser: useQR ? Browsers.android('Chrome') : Browsers.ubuntu('Chrome'),
+    browser: useQR ? ['Chrome', 'Android', '15'] : Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)

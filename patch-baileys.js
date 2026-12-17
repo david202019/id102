@@ -19,5 +19,5 @@ patch('Socket/socket.js',
   "content: browser[1]?.toLocaleLowerCase().includes('android') ? 'Chrome (Android)' : `${browser[1]} (${browser[0]})`")
 patch('Utils/validate-connection.js',
   "        osVersion: '0.1',\n        device: 'Desktop',",
-  "        osVersion: config.browser[1].toLocaleLowerCase().includes('android') ? '13' : '0.1',\n        device: config.browser[1].toLocaleLowerCase().includes('android') ? 'Android' : 'Desktop',")
+  "        osVersion: config.browser[1].toLocaleLowerCase().includes('android') ? (config.browser[2] || '15') : '0.1',\n        device: config.browser[1].toLocaleLowerCase().includes('android') ? 'Android' : 'Desktop',")
 console.log('Patch Android terminé.')
