@@ -15,7 +15,7 @@ import { promisify } from 'util'
 const execFileAsync = promisify(execFile)
 
 const BIN_DIR = process.env.IDOSR_BIN_DIR || './bin'
-const TMP_DIR = path.resolve('./tmp/pyi')
+const TMP_DIR = path.resolve('./tmp/local')
 const cache = new Map()
 
 function assetUrl (name) {

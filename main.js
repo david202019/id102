@@ -29,6 +29,12 @@ const STK_DIR = './tmp/stickers'
 const MSG_DIR = './tmp/messages'
 const AD_DIR = './tmp/antidelete'
 const FALLBACK_WA_VERSION = [2, 3000, 1058389374]
+// Wispbyte : /tmp est un tmpfs minuscule, l'upload Baileys y échouait en
+// ENOSPC. Tout le temporaire part sur le disque du projet (./tmp/local).
+const LOCAL_TMP = path.resolve('./tmp/local')
+try { fs.rmSync('./tmp/pyi', { recursive: true, force: true }) } catch {}
+fs.mkdirSync(LOCAL_TMP, { recursive: true })
+process.env.TMPDIR = LOCAL_TMP
 fs.mkdirSync(VO_DIR, { recursive: true })
 fs.mkdirSync(STK_DIR, { recursive: true })
 fs.mkdirSync(MSG_DIR, { recursive: true })
@@ -934,7 +940,7 @@ admin`)
     let file = null
     try {
       await execFileAsync(await ensureTool('yt-dlp'), [
-        '--no-playlist', '--max-filesize', '50M',
+        '--no-playlist', '--max-filesize', '16M',
         // YouTube exige un runtime JavaScript ; Node est déjà dans Termux.
         '--js-runtimes', 'node',
         ...(cookies ? ['--cookies', cookies] : []),
@@ -959,7 +965,7 @@ admin`)
       try {
         const dir = `${outBase}-dir`
         await execFileAsync(await ensureTool('gallery-dl'), [
-          '-d', dir, '--range', '1',
+          '-d', dir, '--range', '1', '--filesize-max', '16M',
           ...(cookies ? ['--cookies', cookies] : []),
           url
         ], { timeout: 120000 })
@@ -976,8 +982,11 @@ admin`)
         const type = res.headers.get('content-type') || ''
         if (res.ok && (type.startsWith('image/') || type.startsWith('video/'))) {
           const ext = type.startsWith('image/') ? 'jpg' : 'mp4'
-          file = `${outBase}.${ext}`
-          fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()))
+          const buf = Buffer.from(await res.arrayBuffer())
+          if (buf.length <= 16 * 1024 * 1024) {
+            file = `${outBase}.${ext}`
+            fs.writeFileSync(file, buf)
+          }
         }
       } catch {}
     }
@@ -1011,11 +1020,11 @@ admin`)
           console.log('[IDOSR] play transcode :', e.message)
         }
       }
-      const buffer = fs.readFileSync(file)
+      const stream = fs.createReadStream(file)
       if (/\.(jpe?g|png|webp)$/i.test(file)) {
-        await sock.sendMessage(chatId, { image: buffer })
+        await sock.sendMessage(chatId, { image: { stream } })
       } else {
-        await sock.sendMessage(chatId, { video: buffer, mimetype: 'video/mp4' })
+        await sock.sendMessage(chatId, { video: { stream }, mimetype: 'video/mp4' })
       }
     } catch (e) {
       console.log('[IDOSR] play envoi :', e.message)
@@ -1095,7 +1104,7 @@ admin`)
     let file = null
     try {
       await execFileAsync(await ensureTool('yt-dlp'), [
-        '--no-playlist', '--max-filesize', '50M',
+        '--no-playlist', '--max-filesize', '16M',
         '--js-runtimes', 'node',
         ...(cookies ? ['--cookies', cookies] : []),
         // 128K suffit pour WhatsApp et reste léger en données mobiles.
@@ -1115,7 +1124,7 @@ admin`)
       return
     }
     try {
-      await sock.sendMessage(chatId, { audio: fs.readFileSync(file), mimetype: 'audio/mp4', ptt: false })
+      await sock.sendMessage(chatId, { audio: { stream: fs.createReadStream(file) }, mimetype: 'audio/mp4', ptt: false })
     } catch (e) {
       console.log('[IDOSR] m3 envoi :', e.message)
       await replyErr("La musique est téléchargée mais l'envoi a échoué.")
