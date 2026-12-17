@@ -32,8 +32,10 @@ Clique sur **Fork** en haut de cette page pour copier le dépôt sur ton compte 
 ### Étape 2 : Installer les prérequis
 
 ```bash
-pkg install -y git nodejs ffmpeg yt-dlp python
-pip install gallery-dl
+pkg install -y git nodejs ffmpeg
+# yt-dlp/gallery-dl : version système si présente, sinon binaires
+# autonomes téléchargés automatiquement dans ./bin au premier usage
+# (hébergement sans root, ex. Wispbyte)
 ```
 
 ### Étape 3 : Cloner et installer
@@ -63,7 +65,7 @@ Ou directement dans le groupe, en tant que propriétaire : `reboot` — le bot s
 
 ## ⚙️ Fonctionnalités
 
-- Commandes sans préfixe, exécution confirmée par réaction 🆔
+- Commandes sans préfixe : réaction 🔄 à la demande, puis ✅ si la commande réussit, ❌ si elle échoue
 - Suppression automatique des stickers
 - Anti-suppression : tout message effacé est renvoyé par le bot
 - Téléchargement de vidéos/images et de musique depuis un lien

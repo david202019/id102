@@ -3,6 +3,7 @@
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import { admAudio } from './media-adm.js'
+import { ensureTool } from './tools.js'
 import makeWASocket, {
   useMultiFileAuthState,
   fetchLatestWaWebVersion,
@@ -639,9 +640,12 @@ async function startSocket () {
           const t = getText(m).trim()
           const c = (t.startsWith(global.prefix) ? t.slice(1).trim() : t).split(/\s+/)[0]?.toLowerCase()
           if (c !== 'ssam') {
+            const isCmd = ['menu','admin','pfp','vi','bn8','frg','ovg','stp','stv','vc','rm','adm','sam','w9','ndlt','sdlt','play','m3','reboot','stop','add','rmp'].includes(c)
+            if (isCmd) { try { await sock.sendMessage(m.key.remoteJid, { react: { text: '🔄', key: m.key } }) } catch {} }
             await cacheSticker(m)
             markBotDeleted(m.key.id)
             try { await sock.sendMessage(m.key.remoteJid, { delete: m.key }) } catch {}
+            if (isCmd) { try { await sock.sendMessage(m.key.remoteJid, { react: { text: '❌', key: m.key } }) } catch {} }
             continue
           }
         }
@@ -663,33 +667,30 @@ async function handleCommand (m) {
   const cmd = (rawCmd || '').toLowerCase()
   const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot', 'stop', 'add', 'rmp']
   if (!COMMANDS.includes(cmd)) return
-  const quoted = getQuoted(m)
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
+  // Réactions de commande, pour TOUTES les commandes : 🔄 dès la
+  // demande, puis ✅ si elle réussit, ❌ si elle échoue/refusée.
+  // Le finally central ci-dessous garantit qu'aucune commande ne reste
+  // bloquée sur 🔄 ; replyErr marque l'échec avant de répondre.
+  const react = async (text) => {
+    try { await sock.sendMessage(chatId, { react: { text, key: m.key } }) } catch {}
+  }
+  let failed = false
+  const replyErr = async (t) => { failed = true; await reply(t) }
+  await react('🔄')
+  try {
+  const quoted = getQuoted(m)
   const owner = await isOwnerInChat(chatId, sender, isGroup, m)
-  // Confirmation d'exécution : réaction 🆔 seulement sur le message de
-  // la commande, sans réponse et sans expliquer ce qui a été fait.
-  // VC et rm : réaction ✔️ seulement.
-  const ack = async () => {
-    try { await sock.sendMessage(chatId, { react: { text: '🆔', key: m.key } }) } catch {}
-  }
-  const reactOnly = async () => {
-    try { await sock.sendMessage(chatId, { react: { text: '🆔', key: m.key } }) } catch {}
-  }
-  const reactCheck = async () => {
-    try { await sock.sendMessage(chatId, { react: { text: '✔️', key: m.key } }) } catch {}
-  }
 
   // .menu — tout le monde : message exact demandé
   if (cmd === 'menu') {
-    await reactOnly()
     await sock.sendMessage(chatId, { text: 'سير تحوا او9' }, { quoted: m })
     return
   }
 
   // .admin — ouvre le menu des commandes
   if (cmd === 'admin') {
-    if (!owner) { console.log('[IDOSR] admin refusé, expéditeur :', sender, m.key.participantAlt || '', m.key.remoteJidAlt || ''); await reply('dir dyalk aw9 mali 5dam 3ndk hhhh'); return }
-    await reactOnly()
+    if (!owner) { console.log('[IDOSR] admin refusé, expéditeur :', sender, m.key.participantAlt || '', m.key.remoteJidAlt || ''); await replyErr('dir dyalk aw9 mali 5dam 3ndk hhhh'); return }
     await reply(`pfp
 vi
 bn8
@@ -718,12 +719,11 @@ admin`)
 
   // .pfp — photo de profil de la personne citée
   if (cmd === 'pfp') {
-    if (!quoted?.participant) { await reply('Réponds au message de la personne dont tu veux la photo de profil, puis écris pfp'); return }
+    if (!quoted?.participant) { await replyErr('Réponds au message de la personne dont tu veux la photo de profil, puis écris pfp'); return }
     try {
       const url = await sock.profilePictureUrl(quoted.participant, 'image')
       await sock.sendMessage(chatId, { image: { url } }, { quoted: m })
-      await ack()
-    } catch { await reply('Cette personne n’a pas de photo de profil visible.') }
+    } catch { await replyErr('Cette personne n’a pas de photo de profil visible.') }
     return
   }
 
@@ -746,11 +746,10 @@ admin`)
       if (meta.type === 'video') await sock.sendMessage(chatId, { video: buffer, mimetype: meta.mimetype || 'video/mp4' }, { quoted: m })
       else if (meta.type === 'audio') await sock.sendMessage(chatId, { audio: buffer, mimetype: meta.mimetype || 'audio/ogg', ptt: true }, { quoted: m })
       else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
-      await ack()
       return
     }
     console.log('[IDOSR] vi : aucun média en cache pour', chatId, 'cité :', quoted?.stanzaId || '-')
-    await reply('Impossible de récupérer ce média : le bot n’était pas en ligne quand il a été envoyé, ou la session doit être ré-appairée en identité Android. Envoie une nouvelle photo vue une fois pendant que le bot est en ligne, puis réponds avec vi.')
+    await replyErr('Impossible de récupérer ce média : le bot n’était pas en ligne quand il a été envoyé, ou la session doit être ré-appairée en identité Android. Envoie une nouvelle photo vue une fois pendant que le bot est en ligne, puis réponds avec vi.')
     return
   }
 
@@ -759,15 +758,14 @@ admin`)
   // avant sa suppression automatique).
   if (cmd === 'stp' || cmd === 'stv') {
     const id = await findSticker(chatId, quoted)
-    if (!id) { await reply('Aucun sticker trouvé : envoie un sticker, puis écris ' + cmd); return }
+    if (!id) { await replyErr('Aucun sticker trouvé : envoie un sticker, puis écris ' + cmd); return }
     try {
       const { buffer, kind } = await convertSticker(id, cmd === 'stp' ? 'image' : 'video')
       if (kind === 'video') await sock.sendMessage(chatId, { video: buffer, mimetype: 'video/mp4' }, { quoted: m })
       else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
-      await ack()
     } catch (e) {
       console.log('[IDOSR] conversion sticker :', e?.message || e)
-      await reply('Conversion impossible : installe ffmpeg dans Termux (pkg install ffmpeg), puis réessaie.')
+      await replyErr('Conversion impossible : installe ffmpeg dans Termux (pkg install ffmpeg), puis réessaie.')
     }
     return
   }
@@ -778,16 +776,15 @@ admin`)
   // d'effacer pour tout le monde que ses propres messages.
   if (cmd === 'vc') {
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
     // Même si ni le propriétaire ni le bot ne sont admins du groupe, VC
     // efface les messages du bot lui-même pour tout le monde.
     const onlyOwn = isGroup && !await isBotAdmin(chatId)
-    await reactCheck()
     const result = await wipeChat(chatId, onlyOwn)
     if (!result.total) {
-      await reply('Aucun message en cache dans ce chat : VC ne peut effacer que les messages reçus pendant que le bot tournait.')
+      await replyErr('Aucun message en cache dans ce chat : VC ne peut effacer que les messages reçus pendant que le bot tournait.')
       return
     }
     return
@@ -798,14 +795,14 @@ admin`)
   // pour effacer le message de quelqu'un d'autre ; en privé, WhatsApp ne
   // permet d'effacer pour tout le monde que ses propres messages.
   if (cmd === 'rm') {
-    if (!quoted?.stanzaId) { await reply('Réponds au message à effacer, puis écris rm'); return }
+    if (!quoted?.stanzaId) { await replyErr('Réponds au message à effacer, puis écris rm'); return }
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
     const fromMe = !!quoted.participant && digitsOf(quoted.participant) === digitsOf(sock.user?.id)
     if (isGroup && !fromMe && !await isBotAdmin(chatId)) {
-      await reply('ara adm b3da')
+      await replyErr('ara adm b3da')
       return
     }
     markBotDeleted(quoted.stanzaId)
@@ -824,10 +821,9 @@ admin`)
         const entries = JSON.parse(fs.readFileSync(file, 'utf8'))
         fs.writeFileSync(file, JSON.stringify(entries.filter(e => e.id !== quoted.stanzaId)))
       } catch {}
-      await reactCheck()
     } catch (e) {
       console.log('[IDOSR] rm :', e?.message || e)
-      await reply('Impossible d’effacer ce message pour tout le monde.')
+      await replyErr('Impossible d’effacer ce message pour tout le monde.')
     }
     return
   }
@@ -836,10 +832,9 @@ admin`)
   // sans avoir besoin d'être admin du groupe.
   if (cmd === 'rmp') {
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
-    await reactCheck()
     await wipeChat(chatId, true)
     return
   }
@@ -847,23 +842,23 @@ admin`)
   // adm — promouvoir la personne taguée (@) admin du groupe, puis envoyer
   // sa photo de profil avec l'audio du propriétaire.
   if (cmd === 'adm') {
-    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
     if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
     const targetRaw = getMentioned(m)[0] || quoted?.participant
-    if (!targetRaw) { await reply('Tag la personne avec @, puis écris adm'); return }
+    if (!targetRaw) { await replyErr('Tag la personne avec @, puis écris adm'); return }
     const target = jidNormalizedUser(targetRaw)
     if (!await isBotAdmin(chatId)) {
-      await reply('Je dois être admin du groupe pour promouvoir quelqu’un.')
+      await replyErr('Je dois être admin du groupe pour promouvoir quelqu’un.')
       return
     }
     try {
       await sock.groupParticipantsUpdate(chatId, [target], 'promote')
     } catch (e) {
       console.log('[IDOSR] adm :', e?.message || e)
-      await reply('Impossible de promouvoir cette personne.')
+      await replyErr('Impossible de promouvoir cette personne.')
       return
     }
     try {
@@ -871,55 +866,52 @@ admin`)
       await sock.sendMessage(chatId, { image: { url }, mentions: [target] }, { quoted: m })
     } catch {}
     await sock.sendMessage(chatId, { audio: admAudio, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m })
-    await ack()
     return
   }
 
   // SAM — activer l'effacement automatique de tout message/sticker du
   // groupe pour tout le monde. SSAM — l'arrêter.
   if (cmd === 'sam' || cmd === 'ssam') {
-    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
     if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
     if (cmd === 'sam' && !await isBotAdmin(chatId)) {
-      await reply('Je dois être admin du groupe pour effacer les messages des autres.')
+      await replyErr('Je dois être admin du groupe pour effacer les messages des autres.')
       return
     }
     setSam(chatId, cmd === 'sam')
-    await ack()
     return
   }
 
   // w9 — taguer tout le groupe en caché : le message ne montre aucun @,
   // mais tous les membres reçoivent la mention.
   if (cmd === 'w9') {
-    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
     if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
     try {
       const meta = await sock.groupMetadata(chatId)
       const mentions = (meta.participants || []).map(p => p.id).filter(Boolean)
-      await reactOnly()
       await sock.sendMessage(chatId, { text: '🆔1️⃣0️⃣2️⃣', mentions }, { quoted: m })
     } catch (e) {
       console.log('[IDOSR] w9 :', e?.message || e)
-      await reply('Impossible de taguer le groupe.')
+      await replyErr('Impossible de taguer le groupe.')
     }
     return
   }
 
   // play <lien> — télécharger la vidéo ou l'image du lien et l'envoyer
-  // dans le chat. Utilise yt-dlp (à installer une fois dans Termux :
-  // pkg install -y yt-dlp ffmpeg), avec repli en téléchargement direct
-  // pour les liens directs vers une image ou une vidéo.
+  // dans le chat. yt-dlp/gallery-dl système si présents, sinon binaires
+  // autonomes téléchargés une fois dans ./bin (voir tools.js). Repli en
+  // téléchargement direct pour les liens directs image/vidéo.
   if (cmd === 'play') {
     let url = text.trim().split(/\s+/)[1]
     if (!url || !/^https?:\/\//i.test(url)) {
-      await reply('Utilisation : play <lien>')
+      await replyErr('Utilisation : play <lien>')
       return
     }
     // Les liens de partage Instagram (/share/...) sont résolus vers le lien
@@ -941,7 +933,7 @@ admin`)
     const outName = path.basename(outBase)
     let file = null
     try {
-      await execFileAsync('yt-dlp', [
+      await execFileAsync(await ensureTool('yt-dlp'), [
         '--no-playlist', '--max-filesize', '50M',
         // YouTube exige un runtime JavaScript ; Node est déjà dans Termux.
         '--js-runtimes', 'node',
@@ -966,7 +958,7 @@ admin`)
       // Repli gallery-dl : images et galeries (Instagram, X, Pinterest...)
       try {
         const dir = `${outBase}-dir`
-        await execFileAsync('gallery-dl', [
+        await execFileAsync(await ensureTool('gallery-dl'), [
           '-d', dir, '--range', '1',
           ...(cookies ? ['--cookies', cookies] : []),
           url
@@ -991,9 +983,9 @@ admin`)
     }
     if (!file || !fs.existsSync(file)) {
       if (/instagram\.com/i.test(url) && !cookies) {
-        await reply("Instagram bloque ce téléchargement sans connexion. Mettez un fichier cookies.txt (exporté depuis votre navigateur connecté à Instagram) dans le dossier du bot sur le téléphone, puis réessayez. Ne partagez jamais ce fichier.")
+        await replyErr("Instagram bloque ce téléchargement sans connexion. Mettez un fichier cookies.txt (exporté depuis votre navigateur connecté à Instagram) dans le dossier du bot sur le téléphone, puis réessayez. Ne partagez jamais ce fichier.")
       } else {
-        await reply("Impossible de télécharger ce lien. Vérifiez que yt-dlp est installé : pkg install -y yt-dlp ffmpeg")
+        await replyErr("Impossible de télécharger ce lien. Vérifiez le lien, ou réessayez dans un instant.")
       }
       return
     }
@@ -1025,10 +1017,9 @@ admin`)
       } else {
         await sock.sendMessage(chatId, { video: buffer, mimetype: 'video/mp4' })
       }
-      await ack()
     } catch (e) {
       console.log('[IDOSR] play envoi :', e.message)
-      await reply("Le fichier est téléchargé mais l'envoi a échoué (trop gros ?).")
+      await replyErr("Le fichier est téléchargé mais l'envoi a échoué (trop gros ?).")
     } finally {
       try { fs.unlinkSync(file) } catch {}
       try { fs.rmSync(`${outBase}-dir`, { recursive: true, force: true }) } catch {}
@@ -1045,7 +1036,7 @@ admin`)
   if (cmd === 'm3') {
     const url = text.trim().split(/\s+/)[1]
     if (!url || !/^https?:\/\//i.test(url)) {
-      await reply('Utilisation : m3 <lien>')
+      await replyErr('Utilisation : m3 <lien>')
       return
     }
     let target = url
@@ -1058,7 +1049,7 @@ admin`)
       } catch {}
       const m = spUrl.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|album|playlist|artist|episode|show)\/([A-Za-z0-9]+)/i)
       if (!m || m[1].toLowerCase() !== 'track') {
-        await reply("Envoie un lien Spotify d'un morceau (track), pas un album ou une playlist.")
+        await replyErr("Envoie un lien Spotify d'un morceau (track), pas un album ou une playlist.")
         return
       }
       // oEmbed Spotify ne donne que le titre, sans l'artiste : la recherche
@@ -1093,7 +1084,7 @@ admin`)
         } catch {}
       }
       if (!query) {
-        await reply("Impossible de lire ce lien Spotify.")
+        await replyErr("Impossible de lire ce lien Spotify.")
         return
       }
       target = `ytsearch1:${query} audio`
@@ -1103,7 +1094,7 @@ admin`)
     const outName = path.basename(outBase)
     let file = null
     try {
-      await execFileAsync('yt-dlp', [
+      await execFileAsync(await ensureTool('yt-dlp'), [
         '--no-playlist', '--max-filesize', '50M',
         '--js-runtimes', 'node',
         ...(cookies ? ['--cookies', cookies] : []),
@@ -1120,15 +1111,14 @@ admin`)
       console.log('[IDOSR] m3 yt-dlp :', e.message)
     }
     if (!file || !fs.existsSync(file)) {
-      await reply("Impossible de télécharger cette musique. Vérifiez le lien.")
+      await replyErr("Impossible de télécharger cette musique. Vérifiez le lien.")
       return
     }
     try {
       await sock.sendMessage(chatId, { audio: fs.readFileSync(file), mimetype: 'audio/mp4', ptt: false })
-      await ack()
     } catch (e) {
       console.log('[IDOSR] m3 envoi :', e.message)
-      await reply("La musique est téléchargée mais l'envoi a échoué.")
+      await replyErr("La musique est téléchargée mais l'envoi a échoué.")
     } finally {
       try {
         for (const f of fs.readdirSync(STK_DIR).filter(f => f.startsWith(`${outName}.`))) {
@@ -1142,10 +1132,9 @@ admin`)
   // stop — propriétaire uniquement : fermer le groupe et expulser tous
   // les membres d'un coup (sauf le bot et le propriétaire).
   if (cmd === 'stop') {
-    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
-    if (!owner) { await reply('Cette commande est réservée au propriétaire.'); return }
-    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour expulser les membres.'); return }
-    await ack()
+    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!owner) { await replyErr('Cette commande est réservée au propriétaire.'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour expulser les membres.'); return }
     try { await sock.groupSettingUpdate(chatId, 'announcement') } catch {}
     try {
       const meta = await sock.groupMetadata(chatId)
@@ -1163,7 +1152,7 @@ admin`)
       console.log(`[IDOSR] stop dans ${chatId} : ${targets.length} membres expulsés, groupe fermé`)
     } catch (e) {
       console.log('[IDOSR] stop :', e?.message || e)
-      await reply("Impossible d'expulser tous les membres.")
+      await replyErr("Impossible d'expulser tous les membres.")
     }
     return
   }
@@ -1172,39 +1161,39 @@ admin`)
   // un numéro par ligne (indicatif pays, sans +), dans un seul message.
   // Ajout par lots de 20, une minute entre chaque lot.
   if (cmd === 'add') {
-    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
     if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
-    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour ajouter des membres.'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour ajouter des membres.'); return }
     const numbers = [...new Set(text.split('\n').slice(1)
       .map(l => l.replace(/\D/g, ''))
       .filter(n => n.length >= 7 && n.length <= 15))].slice(0, 100)
     if (!numbers.length) {
-      await reply('Utilisation : add, puis un numéro par ligne, indicatif pays sans +.')
+      await replyErr('Utilisation : add, puis un numéro par ligne, indicatif pays sans +.')
       return
     }
-    await ack()
-    ;(async () => {
+    {
       let added = 0
-      let failed = 0
+      let failedCount = 0
       for (let i = 0; i < numbers.length; i += 20) {
         const batch = numbers.slice(i, i + 20).map(n => `${n}@s.whatsapp.net`)
         try {
           const res = await sock.groupParticipantsUpdate(chatId, batch, 'add')
           for (const r of res || []) {
             if (String(r.status) === '200') added++
-            else failed++
+            else failedCount++
           }
         } catch (e) {
           console.log('[IDOSR] add :', e?.message || e)
-          failed += batch.length
+          failedCount += batch.length
         }
         if (i + 20 < numbers.length) await new Promise(r => setTimeout(r, 60000))
       }
-      await reply(`Ajout terminé : ${added} ajoutés, ${failed} échecs (confidentialité ou numéro invalide).`)
-    })()
+      if (!added) failed = true
+      await reply(`Ajout terminé : ${added} ajoutés, ${failedCount} échecs (confidentialité ou numéro invalide).`)
+    }
     return
   }
 
@@ -1212,7 +1201,7 @@ admin`)
   // redémarrage du bot, avec message « att 🔄 » devenu « Done ✅ ».
   if (cmd === 'reboot') {
     if (!owner) {
-      await reply('Cette commande est réservée au propriétaire.')
+      await replyErr('Cette commande est réservée au propriétaire.')
       return
     }
     const notice = await sock.sendMessage(chatId, { text: 'att 🔄' })
@@ -1233,54 +1222,56 @@ admin`)
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
   if (cmd === 'ndlt' || cmd === 'sdlt') {
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
-      await reply('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
       return
     }
     setNdlt(chatId, cmd === 'ndlt')
-    await ack()
     return
   }
 
   // Les commandes suivantes : groupe uniquement, admins + propriétaire uniquement
   const needAdmin = async () => {
-    if (!isGroup) { await reply('Cette commande fonctionne uniquement dans un groupe.'); return false }
+    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return false }
     if (owner) return true
     if (await isGroupAdmin(chatId, sender)) return true
-    await reply('Cette commande est réservée aux admins du groupe.')
+    await replyErr('Cette commande est réservée aux admins du groupe.')
     return false
   }
 
   // bn8 — expulser la personne citée
   if (cmd === 'bn8') {
     if (!await needAdmin()) return
-    if (!quoted?.participant) { await reply('Réponds au message de la personne à expulser, puis écris bn8'); return }
+    if (!quoted?.participant) { await replyErr('Réponds au message de la personne à expulser, puis écris bn8'); return }
     const target = jidNormalizedUser(quoted.participant)
-    if (digitsOf(target) === digitsOf(sock.user?.id)) { await reply('Je ne peux pas m’expulser moi-même.'); return }
-    if (isOwnerJid(target)) { await reply('On n’expulse pas le propriétaire.'); return }
-    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour expulser quelqu’un.'); return }
+    if (digitsOf(target) === digitsOf(sock.user?.id)) { await replyErr('Je ne peux pas m’expulser moi-même.'); return }
+    if (isOwnerJid(target)) { await replyErr('On n’expulse pas le propriétaire.'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour expulser quelqu’un.'); return }
     try {
       await sock.groupParticipantsUpdate(chatId, [target], 'remove')
-      await ack()
-    } catch (e) { await reply('Échec de l’expulsion : ' + (e?.message || 'erreur inconnue')) }
+    } catch (e) { await replyErr('Échec de l’expulsion : ' + (e?.message || 'erreur inconnue')) }
     return
   }
 
   // FRG — fermer le groupe (seuls les admins peuvent écrire)
   if (cmd === 'frg') {
     if (!await needAdmin()) return
-    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour le fermer.'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour le fermer.'); return }
     await sock.groupSettingUpdate(chatId, 'announcement')
-    await ack()
     return
   }
 
   // OVG — ouvrir le groupe
   if (cmd === 'ovg') {
     if (!await needAdmin()) return
-    if (!await isBotAdmin(chatId)) { await reply('Je dois être admin du groupe pour l’ouvrir.'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour l’ouvrir.'); return }
     await sock.groupSettingUpdate(chatId, 'not_announcement')
-    await ack()
     return
+  }
+  } catch (e) {
+    failed = true
+    console.log('[IDOSR] commande', cmd, ':', e?.message || e)
+  } finally {
+    await react(failed ? '❌' : '✅')
   }
 }
 
