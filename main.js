@@ -23,7 +23,7 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 const execFileAsync = promisify(execFile)
 
-const SESSION = global.sessionFolder || 'id102Session'
+const SESSION = process.env.SESSION_DIR || global.sessionFolder || 'id102Session'
 const VO_DIR = './tmp/viewonce'
 const STK_DIR = './tmp/stickers'
 const MSG_DIR = './tmp/messages'
@@ -67,7 +67,10 @@ async function isOwnerInChat (chatId, sender, isGroup, m) {
   } catch { return false }
 }
 
-const useQR = false // liaison normale par code d'appairage uniquement, sans QR
+// Défaut (Wispbyte) : liaison web par code d'appairage, sans QR.
+// PAIRING=qr-android : identité Android + QR dans le terminal (test vi),
+// sans code d'appairage. Utiliser un SESSION_DIR séparé pour ce test.
+const useQR = process.env.PAIRING === 'qr-android'
 let sock = null
 let pairingTries = 0
 let pairingPrinted = false
@@ -104,7 +107,7 @@ async function getVersion () {
 }
 
 async function requestPairingCode () {
-  if (!sock || pairingPrinted || pairingTries >= 5) return
+  if (useQR || !sock || pairingPrinted || pairingTries >= 5) return
   pairingTries++
   awaitingCode = true
   try {
@@ -115,6 +118,16 @@ async function requestPairingCode () {
     console.log(`[IDOSR] Échec de la demande de code (tentative ${pairingTries}/5) :`, e?.message || e)
     pairingPrinted = false
     awaitingCode = false
+  }
+}
+
+async function printQR (qr) {
+  try {
+    const qrcode = (await import('qrcode-terminal')).default
+    console.log('\n[IDOSR] Scanne ce QR tout de suite dans WhatsApp du compte bot > Appareils liés > Lier un appareil :\n')
+    qrcode.generate(qr, { small: true })
+  } catch (e) {
+    console.log('[IDOSR] qrcode-terminal introuvable, lance npm install :', e?.message || e)
   }
 }
 
@@ -538,7 +551,7 @@ async function isBotAdmin (chatId) {
 async function handleSessionInvalid () {
   if (sessionInvalidated) return
   sessionInvalidated = true
-  console.log('[IDOSR] Session invalide (401) : sauvegarde et nouveau code de liaison...')
+  console.log(`[IDOSR] Session invalide (401) : sauvegarde et ${useQR ? 'nouveau QR' : 'nouveau code'} de liaison...`)
   try {
     const backup = `${SESSION}-invalide-${new Date().toISOString().replace(/[:.]/g, '-')}`
     fs.renameSync(SESSION, backup)
@@ -553,13 +566,15 @@ async function handleSessionInvalid () {
 async function startSocket () {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION)
   const version = await getVersion()
-  console.log('[IDOSR] Identité : Web (code d’appairage)')
+  console.log(useQR ? '[IDOSR] Identité : Android (QR, test vi)' : '[IDOSR] Identité : Web (code d’appairage)')
+  console.log(`[IDOSR] Session : ${SESSION}`)
   sock = makeWASocket({
     version,
     auth: state,
     printQRInTerminal: false,
-    // Liaison normale : code d'appairage, identité web, sans QR.
-    browser: Browsers.ubuntu('Chrome'),
+    // Défaut : code d'appairage, identité web. PAIRING=qr-android :
+    // identité Android (patch-baileys) pour tester la livraison view-once.
+    browser: useQR ? Browsers.android('Chrome') : Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
@@ -567,7 +582,8 @@ async function startSocket () {
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update
     if (qr) {
-      if (!pairingPrinted) await requestPairingCode()
+      if (useQR) await printQR(qr)
+      else if (!pairingPrinted) await requestPairingCode()
     }
     if (connection === 'open') {
       hadValidSession = true
