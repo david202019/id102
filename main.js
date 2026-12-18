@@ -618,38 +618,50 @@ async function startSocket () {
 }
 
 const COMMANDS = ['menu', 'admin', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
-const MENU_TEXT = `menu - lista dyal l2awamir
-pfp - tsawrat profil dyal li jawbti 3la message dyalo
-img - sticker ywli tsawra
-vid - sticker ywli video
-play <lien> - telecharger video wla tsawra
-music <lien> - telecharger oghnya
-admin - awamir lowner w ladmine`
-const ADMIN_TEXT = `awamir lbot:
-menu
-admin
-pfp
-kick
-close
-open
-img
-vid
-wipe
-del
-delmine
-promote
-lock
-unlock
-tagall
-antidelete
-antideleteoff
-play
-music
-
-awamir lowner:
-reboot
-stop
-add`
+const MENU_TEXT = `- menu: Command list
+- admin: Owner's orders
+- pfp: Don't try it
+- kick: Don't try it
+- close: lock the group
+- open: Open the group
+- img: sticker to image
+- vid: sticker to video
+- wipe: Delete group messages
+- del: Delete message
+- delmine: Delete bot messages
+- promote: Admin UP
+- lock: Message lock
+- unlock: Open messages
+- tagall: Don't try it
+- antidelete: Delete ban
+- antideleteoff: Stop deletion
+- play: Video download
+- music: Music download
+- reboot: Update and restart
+- stop: Don't try it
+- add: Add members`
+const ADMIN_TEXT = `- menu: Command list
+- admin: Owner's orders
+- pfp: Don't try it
+- kick: Don't try it
+- close: lock the group
+- open: Open the group
+- img: sticker to image
+- vid: sticker to video
+- wipe: Delete group messages
+- del: Delete message
+- delmine: Delete bot messages
+- promote: Admin UP
+- lock: Message lock
+- unlock: Open messages
+- tagall: Don't try it
+- antidelete: Delete ban
+- antideleteoff: Stop deletion
+- play: Video download
+- music: Music download
+- reboot: Update and restart
+- stop: Don't try it
+- add: Add members`
 
 // Private chat: ghir lowner li yqdar yahdar m3a lbot. Ay wa7d akhor
 // kayt7dar direct, bla jawab.
