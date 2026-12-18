@@ -15,7 +15,7 @@
 ![Node](https://img.shields.io/badge/Node-%3E%3D20-e01e1e?style=flat-square&logo=node.js&logoColor=white)
 ![Baileys](https://img.shields.io/badge/Baileys-7.2.1-e01e1e?style=flat-square)
 ![Platform](https://img.shields.io/badge/Termux%20%7C%20Linux%20%7C%20Windows-e01e1e?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.24.2-e01e1e?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.25.0-e01e1e?style=flat-square)
 
 **Bot WhatsApp personnel, léger et rapide.** Commandes sans préfixe, liaison par code d'appairage, pensé pour tourner 24/7 sur un téléphone (Termux) ou un PC.
 
@@ -71,7 +71,7 @@ Ou directement dans le groupe, en tant que propriétaire : `reboot` — le bot s
 - Téléchargement de vidéos/images et de musique depuis un lien
 - Gestion de groupe : expulsion, fermeture, ajout en masse, mention cachée
 - En discussion privée, seul le propriétaire peut parler au bot : tout autre expéditeur est bloqué immédiatement, sans réponse
-- Conversation avec le bot : `psps <question>` démarre, puis répondre (citer) à la réponse du bot continue la conversation avec le contexte, sans réécrire `psps` ; le bot cite chaque question et répond en darija latine via plusieurs API IA en rotation (Groq, Gemini, OpenRouter, Mistral, Cerebras), avec repli automatique si l'une échoue ou atteint sa limite
+- Conversation avec le bot : `psps <question>` démarre, puis répondre (citer) à la réponse du bot continue la conversation avec le contexte, sans réécrire `psps` ; le bot cite chaque question et répond en darija latine via plusieurs API IA en rotation (Groq, Gemini, OpenRouter, Mistral, Cerebras), avec repli automatique si l'une échoue ou atteint sa limite. Vision : une image avec la légende `psps ...`, ou répondre (citer) à une image avec `psps <question>` ou simplement la question, et le bot lit le texte et le contenu de l'image puis répond en darija latine (Gemini vision d'abord, Groq vision `meta-llama/llama-4-scout-17b-16e-instruct` en repli, image de 8 MB maximum) ; répondre ensuite à sa réponse continue la conversation
 
 ## 🧩 Commandes
 
@@ -82,7 +82,7 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 | `menu` | Affiche la liste des commandes publiques |
 | `admin` | Affiche les commandes du bot et la section réservée au propriétaire |
 | `mfhmtx` | Explique le rôle de chaque commande en darija latine |
-| `psps <question>` | Démarre une conversation avec le bot ; ensuite, répondre (citer) à sa réponse continue la conversation avec le contexte, sans réécrire `psps`. Réponse courte en darija latine via plusieurs API IA qui tournent à chaque question pour varier les réponses : Groq (`openai/gpt-oss-20b`), Gemini (`gemini-3.5-flash-lite`), OpenRouter (`openrouter/free`, modèles gratuits), Mistral (`mistral-small-latest`) et Cerebras (`gpt-oss-120b`). Si un fournisseur échoue ou atteint sa limite (429), le bot essaie automatiquement le suivant. Court délai anti-spam entre deux questions |
+| `psps <question>` | Démarre une conversation avec le bot ; ensuite, répondre (citer) à sa réponse continue la conversation avec le contexte, sans réécrire `psps`. Réponse courte en darija latine via plusieurs API IA qui tournent à chaque question pour varier les réponses : Groq (`openai/gpt-oss-20b`), Gemini (`gemini-3.5-flash-lite`), OpenRouter (`openrouter/free`, modèles gratuits), Mistral (`mistral-small-latest`) et Cerebras (`gpt-oss-120b`). Si un fournisseur échoue ou atteint sa limite (429), le bot essaie automatiquement le suivant. Court délai anti-spam entre deux questions. **Vision** : image avec légende `psps <question>` (ou `psps` seul pour décrire/lire l'image), ou réponse citant une image avec `psps <question>` ou la question seule : le bot télécharge l'image via Baileys, la lit (texte et contenu) et répond en darija latine, Gemini vision d'abord puis Groq vision (`meta-llama/llama-4-scout-17b-16e-instruct`, modifiable via `GROQ_VISION_MODEL` / `GEMINI_VISION_MODEL`) en repli ; limite 8 MB par image. Répondre à la réponse du bot continue ensuite la conversation avec le contexte |
 | `pfp` | En répondant à un message, envoie la photo de profil de son auteur |
 | `kick` | En répondant à un message, expulse son auteur du groupe |
 | `close` | Ferme le groupe : seuls les administrateurs peuvent écrire |

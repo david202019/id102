@@ -670,7 +670,7 @@ const MENU_TEXT = `- menu: Command list
 const HELP_TEXT = `- menu: kaywrik lista dyal lcommandes
 - admin: kaywri lcommandes dyal lowner
 - mfhmtx: kaychra7 lik kol commande dyalach
-- psps: kteb psps w soalek, w lbot yjawbek b bzaf dyal API kaytbdlou (Groq, Gemini, OpenRouter, Mistral, Cerebras); jawb 3la jawab dyalo bach tkamal lhadra bla ma t3awd psps
+- psps: kteb psps w soalek, w lbot yjawbek b bzaf dyal API kaytbdlou (Groq, Gemini, OpenRouter, Mistral, Cerebras); jawb 3la jawab dyalo bach tkamal lhadra bla ma t3awd psps; tsawra b caption psps, wla jawb 3la tsawra b soalek, w lbot yqra chno fiha w yjawbek
 - pfp: jawb 3la message dyal chi wa7d, w lbot ysift tsawrat profil dyalo
 - kick: jawb 3la message dyal chi wa7d, w lbot ykhrajo men lgroupe
 - close: kayssad lgroupe, ghir ladmine li yqadro yktbo
@@ -856,22 +856,122 @@ function localTimeAnswer () {
   return `daba ${nowText} f lMaghrib`
 }
 
-async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, history = []) {
-  const q = String(question || '').trim().slice(0, 1000)
+
+// psps vision : tsawra b caption "psps ...", wla jawb (citer) 3la
+// tsawra b soal, w lbot yqra lktaba w lmo7tawa dyalha w yjawb b
+// darija latine. Gemini vision lowel, Groq vision (Llama 4 Scout) f
+// repli ila Gemini ma kaynach wla ta7et. Tsawra katnzel b Baileys w
+// kattsift base64 data URL, b limite dyal l7ajm bach ma tkonch kbira
+// 3la lAPI wla 3la lhost.
+const PSPS_IMAGE_MAX_BYTES = 8 * 1024 * 1024
+const PSPS_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif']
+const PSPS_DEFAULT_IMAGE_QUESTION = 'chno kayn f had tsawra? qra lktaba li fiha w jawb 3la lmo7tawa dyalha'
+
+function imageMediaOf (msg) {
+  const inner = unwrapMessage(msg)
+  const media = inner.imageMessage
+  if (media && (media.mediaKey || media.url || media.directPath)) return media
+  // Document image (tsawra mrsla k fichier) : nafs lmo3alaja.
+  const doc = inner.documentMessage
+  if (doc && String(doc.mimetype || '').startsWith('image/') && (doc.mediaKey || doc.url || doc.directPath)) return doc
+  return null
+}
+
+function fileLengthNumber (value) {
+  if (value == null) return 0
+  if (typeof value === 'number') return value
+  if (typeof value === 'string') return Number(value) || 0
+  if (typeof value.toNumber === 'function') { try { return value.toNumber() } catch { return 0 } }
+  if (typeof value.low === 'number') return (value.high || 0) * 4294967296 + (value.low >>> 0)
+  return Number(value) || 0
+}
+
+// Tsawra dyal lmessage nafsso lowla, sinon tsawra li mjawb 3liha.
+function extractPspsImage (m, quoted = getQuoted(m)) {
+  const own = imageMediaOf(m?.message)
+  if (own) return { media: own, messageObj: m, fromQuoted: false }
+  const quotedMedia = quoted ? imageMediaOf(quoted.message) : null
+  if (quotedMedia) {
+    return {
+      media: quotedMedia,
+      fromQuoted: true,
+      messageObj: {
+        key: {
+          remoteJid: m.key.remoteJid,
+          id: quoted.stanzaId,
+          fromMe: isBotParticipant(quoted.participant) || isBotParticipant(quoted.participantAlt),
+          participant: quoted.participant || undefined
+        },
+        message: quoted.message
+      }
+    }
+  }
+  return null
+}
+
+async function downloadPspsImage (source, downloadImpl = null) {
+  if (!source?.media) { const e = new Error('no-image'); e.code = 'IMAGE_DOWNLOAD'; throw e }
+  const declared = fileLengthNumber(source.media.fileLength)
+  if (declared > PSPS_IMAGE_MAX_BYTES) { const e = new Error('image-too-large'); e.code = 'IMAGE_TOO_LARGE'; throw e }
+  let buffer
+  let mimetype = String(source.media.mimetype || 'image/jpeg').split(';')[0].trim().toLowerCase()
+  try {
+    if (downloadImpl) {
+      const got = await downloadImpl(source)
+      buffer = Buffer.isBuffer(got) ? got : got?.buffer
+      if (got?.mimetype) mimetype = String(got.mimetype).split(';')[0].trim().toLowerCase()
+    } else {
+      try {
+        buffer = await downloadMediaMessage(source.messageObj, 'buffer', {}, {
+          logger: pino({ level: 'silent' }),
+          reuploadRequest: sock?.updateMediaMessage
+        })
+      } catch {
+        buffer = await downloadToBuffer(source.media, 'image')
+      }
+    }
+  } catch (e) {
+    if (e?.code === 'IMAGE_TOO_LARGE') throw e
+    console.log('[IDOSR] psps vision telechargement :', e?.message || e)
+    const err = new Error('image-download'); err.code = 'IMAGE_DOWNLOAD'; throw err
+  }
+  if (!buffer?.length) { const e = new Error('image-empty'); e.code = 'IMAGE_DOWNLOAD'; throw e }
+  if (buffer.length > PSPS_IMAGE_MAX_BYTES) { const e = new Error('image-too-large'); e.code = 'IMAGE_TOO_LARGE'; throw e }
+  if (!PSPS_IMAGE_MIMES.includes(mimetype)) mimetype = 'image/jpeg'
+  return { buffer, mimetype, dataUrl: `data:${mimetype};base64,${buffer.toString('base64')}` }
+}
+
+async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, history = [], image = null) {
+  const q = String(question || '').trim().slice(0, 1000) || (image ? PSPS_DEFAULT_IMAGE_QUESTION : '')
   if (!q) { const e = new Error('no-question'); e.code = 'NO_QUESTION'; throw e }
-  // La question de l'heure se repond localement : pas d'appel IA,
-  // donc jamais de "ma 3reftch" ni d'erreur reseau pour ca.
-  if (isTimeQuestion(q)) return localTimeAnswer()
-  // L'identite se repond localement, exactement comme demande :
-  // jamais le nom du profil, jamais le nom du modele.
-  if (isIdentityQuestion(q)) return identityAnswer(q)
+  if (!image) {
+    // La question de l'heure se repond localement : pas d'appel IA,
+    // donc jamais de "ma 3reftch" ni d'erreur reseau pour ca.
+    if (isTimeQuestion(q)) return localTimeAnswer()
+    // L'identite se repond localement, exactement comme demande :
+    // jamais le nom du profil, jamais le nom du modele.
+    if (isIdentityQuestion(q)) return identityAnswer(q)
+  }
   const providers = availableProviders()
-  if (!providers.length) { const e = new Error('no-key'); e.code = 'NO_KEY'; throw e }
-  // Rotation : chaque question commence par le fournisseur suivant,
-  // puis essaie les autres en repli si erreur/429/reponse vide.
-  const start = aiRotation % providers.length
-  aiRotation = (aiRotation + 1) % 1000000
-  const ordered = providers.map((_, i) => providers[(start + i) % providers.length])
+  let ordered
+  if (image) {
+    // Vision : Gemini lowel, Groq vision f repli. Les autres
+    // fournisseurs texte ma kaychoufouch tsawra, ma kaytsiftouch liha.
+    const gemini = providers.find(p => p.id === 'gemini')
+    const groq = providers.find(p => p.id === 'groq')
+    ordered = [
+      gemini && { ...gemini, model: process.env.GEMINI_VISION_MODEL || gemini.model, extra: {} },
+      groq && { ...groq, model: process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct', extra: {} }
+    ].filter(Boolean)
+    if (!ordered.length) { const e = new Error('no-vision-key'); e.code = 'NO_VISION_KEY'; throw e }
+  } else {
+    if (!providers.length) { const e = new Error('no-key'); e.code = 'NO_KEY'; throw e }
+    // Rotation : chaque question commence par le fournisseur suivant,
+    // puis essaie les autres en repli si erreur/429/reponse vide.
+    const start = aiRotation % providers.length
+    aiRotation = (aiRotation + 1) % 1000000
+    ordered = providers.map((_, i) => providers[(start + i) % providers.length])
+  }
   const senderKey = digitsOf(sender) || String(sender || 'unknown')
   // Rythme psps : on attend un peu au lieu de refuser (cooldown/busy),
   // sinon la question "3lach?" tombe elle aussi en erreur.
@@ -898,7 +998,8 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   }).format(new Date())
   const system = `Nta bot WhatsApp. Ila soalek chi wa7d chkoun nta wla chno smiytek, jawb ghir b "diha f krk" w safi, bla ma tzid walo. Ma tktebch smiytek abadan f ay jawab : ma tbda biha, ma tsali biha, ma tsignich biha, w ma tkteb hta numero version (b7al v1.19.1). Jawb direct 3la soal bla ma t9adam rassek. Ma tgol abadan ana ChatGPT wla ay smiya okhra. Ila messages li fato fihom smiya wla version f lbedya, ma t3awdhomch. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
     'Ila soalek chi wa7d 3lach golti chi haja wla 3lach ma jawbtich, fasar lih sabab b wadah, w ma t3awdch nafs ljoumla li golti qbal. ' +
-    'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.'
+    'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.' +
+    (image ? ' Kayna tsawra m3a soal : choufha mzyan, qra ay ktaba fiha, w jawb 3la soal 3la 7sab chno bayn fiha b sah. Ila lktaba ma baynach mzyan, golha b wadah w ma tkhtara3ch.' : '')
   let lastError = null
   try {
     for (const provider of ordered) {
@@ -917,7 +1018,9 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
             messages: [
               { role: 'system', content: system },
               ...past,
-              { role: 'user', content: q }
+              image
+                ? { role: 'user', content: [{ type: 'text', text: q }, { type: 'image_url', image_url: { url: image.dataUrl } }] }
+                : { role: 'user', content: q }
             ]
           })
         })
@@ -962,6 +1065,9 @@ function groqErrorText (e) {
   if (e?.status === 429) return 'ma qdrtch njawb daba, lAPI gal tsna chwiya (erreur 429, bzaf dyal las2ila); 3awd jarreb chwiya men ba3d'
   if (e?.code === 'COOLDOWN') return 'tsna chwiya w 3awd solni, ma tktarch las2ila f marra wa7da'
   if (e?.code === 'NO_QUESTION') return 'kteb soalek: psps chno bghiti ta3raf?'
+  if (e?.code === 'NO_VISION_KEY') return 'psps vision ma khdamach daba: khass lowner y7at cle Gemini wla Groq 3la lhost dyal lbot bach nqdar nchouf tsawra'
+  if (e?.code === 'IMAGE_TOO_LARGE') return 'had tsawra kbira bzaf 3liya, sift tsawra sghar men 8 MB w 3awd jarreb'
+  if (e?.code === 'IMAGE_DOWNLOAD') return 'ma qdrtch nzel had tsawra daba, 3awd sift-ha w jarreb men ba3d'
   if (e?.status) return `ma qdrtch njawb daba, lAPI rja3 b erreur ${e.status}; 3awd jarreb chwiya men ba3d`
   return 'ma qdrtch njawb daba, lconnexion m3a lAPI ma kamlatx; 3awd jarreb chwiya men ba3d'
 }
@@ -969,39 +1075,47 @@ function groqErrorText (e) {
 // Repondre (citer) a une reponse psps du bot continue la conversation :
 // pas besoin de reecrire psps, le contexte suit, et le bot cite la
 // question. Les autres commandes citees (del, pfp...) restent des commandes.
-async function handlePspsFollowUp (m) {
+async function handlePspsFollowUp (m, deps = {}) {
   const chatId = m.key.remoteJid
   if (!chatId || m.key.fromMe) return false
   const quoted = getQuoted(m)
   if (!quoted) return false
+  const text = getText(m).trim()
+  const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
+  const [rawFirst, ...rest] = clean.split(/\s+/)
+  const first = (rawFirst || '').toLowerCase()
+  if (COMMANDS.includes(first) && first !== 'psps') return false
   let thread = getPspsThread(chatId, quoted.stanzaId)
+  const imageSource = extractPspsImage(m, quoted)
   if (!thread) {
     // Repli : citer n'importe quel message texte du bot continue la
     // conversation, meme si le fil n'est pas retrouve (reboot, tmp
     // perdu, stanzaId different). Le texte cite devient le contexte,
     // donc "3lach golti hadchi?" s'explique au lieu de se repeter.
     const fromBot = isBotParticipant(quoted.participant) || isBotParticipant(quoted.participantAlt)
-    if (!fromBot || !quoted.text?.trim()) return false
-    thread = { history: [{ role: 'assistant', content: quoted.text.trim().slice(0, 1000) }] }
+    if (fromBot && quoted.text?.trim()) {
+      thread = { history: [{ role: 'assistant', content: quoted.text.trim().slice(0, 1000) }] }
+    } else if (imageSource?.fromQuoted && clean) {
+      // Jawb 3la tsawra b "psps soal" wla ghir b soal : vision.
+      thread = { history: [] }
+    } else {
+      return false
+    }
   }
-  const text = getText(m).trim()
-  if (!text) return false
-  const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
-  const [rawFirst, ...rest] = clean.split(/\s+/)
-  const first = (rawFirst || '').toLowerCase()
-  if (COMMANDS.includes(first) && first !== 'psps') return false
   const question = (first === 'psps' ? rest.join(' ') : clean).trim()
-  if (!question) return false
+  if (!question && !imageSource) return false
   const sender = chatId.endsWith('@g.us') ? (m.key.participant || '') : chatId
   const react = async (t) => { try { await sock.sendMessage(chatId, { react: { text: t, key: m.key } }) } catch {} }
   await react('🔄')
   let failed = false
+  const historyQuestion = imageSource ? `[tsawra] ${question || PSPS_DEFAULT_IMAGE_QUESTION}` : question
   try {
-    const answer = await askGroq(question, sender, globalThis.fetch, thread.history || [])
+    const image = imageSource ? await downloadPspsImage(imageSource, deps.downloadImageImpl || null) : null
+    const answer = await askGroq(question, sender, deps.fetchImpl || globalThis.fetch, thread.history || [], image)
     const sent = await sock.sendMessage(chatId, { text: answer }, { quoted: m })
     savePspsThread(chatId, sent?.key?.id, [
       ...(thread.history || []),
-      { role: 'user', content: question },
+      { role: 'user', content: historyQuestion },
       { role: 'assistant', content: answer }
     ])
   } catch (e) {
@@ -1012,7 +1126,7 @@ async function handlePspsFollowUp (m) {
     // demander "3lach?" doit continuer, pas rester sans reponse.
     savePspsThread(chatId, sent?.key?.id, [
       ...(thread.history || []),
-      { role: 'user', content: question },
+      { role: 'user', content: historyQuestion },
       { role: 'assistant', content: errText }
     ])
   } finally {
@@ -1032,7 +1146,7 @@ async function blockPrivateStranger (m) {
   return true
 }
 
-async function handleCommand (m) {
+async function handleCommand (m, deps = {}) {
   const chatId = m.key.remoteJid
   const isGroup = chatId?.endsWith('@g.us')
   const sender = isGroup ? (m.key.participant || '') : chatId
@@ -1075,11 +1189,15 @@ async function handleCommand (m) {
 
   if (cmd === 'psps') {
     const question = args.join(' ')
+    // Vision : tsawra b caption "psps ..." wla tsawra mjawb 3liha.
+    const imageSource = extractPspsImage(m, quoted)
+    const historyQuestion = imageSource ? `[tsawra] ${question || PSPS_DEFAULT_IMAGE_QUESTION}` : question
     try {
-      const answer = await askGroq(question, sender)
+      const image = imageSource ? await downloadPspsImage(imageSource, deps.downloadImageImpl || null) : null
+      const answer = await askGroq(question, sender, deps.fetchImpl || globalThis.fetch, [], image)
       const sent = await reply(answer)
       savePspsThread(chatId, sent?.key?.id, [
-        { role: 'user', content: question },
+        { role: 'user', content: historyQuestion },
         { role: 'assistant', content: answer }
       ])
     } catch (e) {
@@ -1088,7 +1206,7 @@ async function handleCommand (m) {
       // L'erreur fait partie du fil : citer ce message et demander
       // "3lach?" continue la conversation.
       savePspsThread(chatId, sent?.key?.id, [
-        { role: 'user', content: question },
+        { role: 'user', content: historyQuestion },
         { role: 'assistant', content: errText }
       ])
     }
@@ -1654,7 +1772,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
