@@ -766,6 +766,52 @@ function isIdentityQuestion (q) {
     /qui es[- ]tu|ton nom|your name|who are you/.test(t)
 }
 
+// Le nom du profil ne doit apparaitre que si on demande l'identite
+// (repondu localement ci-dessous). Les modeles ont tendance a signer
+// chaque reponse ("Delta v1.19.1. ...") et a imiter les anciens
+// messages du contexte : on retire donc ces prefixes/signatures de
+// la reponse ET de l'historique envoye, sinon le defaut se repete.
+function escapeRegExp (value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+function cleanPspsAnswer (text, profileName = botProfileName()) {
+  let answer = String(text || '').trim()
+  const namePattern = escapeRegExp(profileName).replace(/ /g, '\\s+')
+  const names = `(?:${namePattern}|delta\\s*4|delta|idosr|chat\\s*gpt|gemini|mistral|groq|openrouter|cerebras)`
+  const version = `(?:\\s*(?:version\\s*)?v?\\d+(?:\\.\\d+){1,3})?`
+  // Prefixe/signature en debut de reponse, repete si besoin :
+  // "Delta v1.19.1. ...", "ana delta 4 : ...", "v1.19.1 - ..."
+  const prefix = new RegExp(
+    `^[\\s*_>#-]*(?:(?:ana|je suis|i am|i'm)\\s+)?${names}${version}\\s*(?:[.:：\\-–—|]+\\s*|\\n\\s*)`,
+    'i'
+  )
+  const versionPrefix = /^[\s*_>#-]*(?:version\s*)?v\d+(?:\.\d+){1,3}\s*(?:[.:：\-–—|]+\s*|\n\s*)/i
+  for (let i = 0; i < 5; i++) {
+    const cleaned = answer.replace(prefix, '').replace(versionPrefix, '').trim()
+    if (cleaned === answer) break
+    answer = cleaned
+  }
+  // Presentation de soi au milieu d'une phrase : on la retire au lieu
+  // de la remplacer par le nom du profil (ancien comportement).
+  answer = answer
+    .replace(new RegExp(`\\b(?:ana|je suis|i am|i'm)\\s+${names}${version}\\s*[,.:;-]?\\s*`, 'gi'), '')
+    .replace(new RegExp(`\\bsmiyti\\s+(?:hiya\\s+)?${names}${version}\\s*[,.:;-]?\\s*`, 'gi'), '')
+    .replace(/^[\s,.:;-]+/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  // Signature en fin de reponse : "jawab. - Delta v1.19.1"
+  answer = answer
+    .replace(new RegExp(`\\s*(?:[\\-–—|]\\s*|\\n\\s*)(?:ana\\s+)?${names}${version}[.!\\s]*$`, 'i'), '')
+    .replace(new RegExp(`\\s+${names}\\s*(?:version\\s*)?v\\d+(?:\\.\\d+){1,3}[.!\\s]*$`, 'i'), '')
+    .replace(new RegExp(`([.!?])\\s+(?:${namePattern}|delta\\s*4)${version}[.!\\s]*$`, 'i'), '$1')
+    .trim()
+  // Une reponse reduite au seul nom/version ("Delta v1.19.1.") est
+  // vide : l'appelant la traitera comme reponse vide et essaiera le
+  // fournisseur suivant au lieu de l'envoyer telle quelle.
+  if (new RegExp(`^${names}${version}[.!\\s]*$`, 'i').test(answer)) return ''
+  return answer
+}
+
 // Fournisseurs IA de psps : rotation a chaque question pour varier les
 // reponses, repli automatique sur le suivant si erreur/429/vide.
 // Toutes les cles restent locales (fichier ignore par Git ou variable
@@ -828,15 +874,23 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   if (waitMs > 0) await new Promise(r => setTimeout(r, Math.min(waitMs, GROQ_COOLDOWN_MS)))
   groqLastBySender.set(senderKey, Date.now())
   groqBusy = true
+  const profileName = botProfileName()
+  // L'historique est nettoye avant envoi : les anciens messages signes
+  // "Delta v1.19.1." apprenaient au modele a recommencer a chaque fois.
   const past = (Array.isArray(history) ? history : [])
     .filter(h => (h?.role === 'user' || h?.role === 'assistant') && String(h.content || '').trim())
     .slice(-12)
-    .map(h => ({ role: h.role, content: String(h.content).trim().slice(0, 1000) }))
+    .map(h => ({
+      role: h.role,
+      content: (h.role === 'assistant'
+        ? cleanPspsAnswer(String(h.content).trim().slice(0, 1000), profileName)
+        : String(h.content).trim().slice(0, 1000))
+    }))
+    .filter(h => h.content)
   const nowText = new Intl.DateTimeFormat('fr-FR', {
     timeZone: 'Africa/Casablanca', dateStyle: 'full', timeStyle: 'short'
   }).format(new Date())
-  const profileName = botProfileName()
-  const system = `Nta bot WhatsApp, w smiytek f profil WhatsApp hiya "${profileName}". Had smiya hiya lhowiya dyalek : ila soalek chi wa7d chkoun nta wla chno smiytek, jawb b "${profileName}" b dabt. Ma tgol abadan ana ChatGPT, w ma t9adamch rassek b ay smiya okhra, w ila goltiha f message fat sahahha. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
+  const system = `Nta bot WhatsApp, w smiytek f profil WhatsApp hiya "${profileName}", walakin had smiya ghir bach tjawb ila soalek chi wa7d chkoun nta wla chno smiytek. F ay jawab akhor ma tktebch smiytek abadan : ma tbda biha, ma tsali biha, ma tsignich biha, w ma tkteb hta numero version (b7al v1.19.1). Jawb direct 3la soal bla ma t9adam rassek. Ma tgol abadan ana ChatGPT wla ay smiya okhra. Ila messages li fato fihom smiya wla version f lbedya, ma t3awdhomch. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
     'Ila soalek chi wa7d 3lach golti chi haja wla 3lach ma jawbtich, fasar lih sabab b wadah, w ma t3awdch nafs ljoumla li golti qbal. ' +
     'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.'
   let lastError = null
@@ -876,10 +930,7 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
         const textContent = Array.isArray(rawContent)
           ? rawContent.map(part => part?.text || '').join('')
           : String(rawContent || '')
-        const answer = textContent.trim().slice(0, 1200)
-          .replace(/\b(ana|je suis|i am|i'm)\s+chat\s*gpt\b/gi, `$1 ${profileName}`)
-          .replace(/\bsmiyti\s+(hiya\s+)?chat\s*gpt\b/gi, `smiyti ${profileName}`)
-          .replace(/\b(ana|je suis|i am|i'm)\s+(gemini|mistral|groq|openrouter|cerebras)\b/gi, `$1 ${profileName}`)
+        const answer = cleanPspsAnswer(textContent.trim().slice(0, 1200), profileName)
         if (!answer) {
           console.log(`[IDOSR] psps ${provider.label} reponse vide finish=${data?.choices?.[0]?.finish_reason || '?'}`)
           const e = new Error('empty'); e.code = 'AI_ERROR'; e.provider = provider.label; throw e
@@ -1597,7 +1648,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
