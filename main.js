@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : menu admin mfhmtx nrwnoua? pfp kick close open img vid wipe del
+// Commandes : menu admin mfhmtx psps pfp kick close open img vid wipe del
 // delmine promote lock unlock tagall antidelete antideleteoff play music reboot stop add
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
@@ -463,7 +463,9 @@ function getText (m) {
 }
 
 function getQuoted (m) {
-  const ctx = m.message?.extendedTextMessage?.contextInfo
+  const msg = m.message?.ephemeralMessage?.message || m.message || {}
+  const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo ||
+    msg.videoMessage?.contextInfo || msg.documentMessage?.contextInfo
   if (!ctx?.quotedMessage) return null
   return { message: ctx.quotedMessage, stanzaId: ctx.stanzaId, participant: ctx.participant, mentionedJid: ctx.mentionedJid || [] }
 }
@@ -611,14 +613,14 @@ async function startSocket () {
           }
         }
         if (await deleteSticker(m)) continue
-        if (await handleMentionQuestion(m)) continue
+        if (await handlePspsFollowUp(m)) continue
         await handleCommand(m)
       } catch (e) { console.log('[IDOSR] message :', e?.message || e) }
     }
   })
 }
 
-const COMMANDS = ['menu', 'admin', 'mfhmtx', 'nrwnoua?', 'nrwnoua', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
+const COMMANDS = ['menu', 'admin', 'mfhmtx', 'psps', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
 const MENU_TEXT = `- menu: Command list
 - admin: Owner's orders
 - pfp: Don't try it
@@ -637,11 +639,11 @@ const MENU_TEXT = `- menu: Command list
 - play: Video download
 - music: Music download
 - mfhmtx: Explain commands
-- nrwnoua?: Ask bot`
+- psps: Ask bot`
 const HELP_TEXT = `- menu: kaywrik lista dyal lcommandes
 - admin: kaywri lcommandes dyal lowner
 - mfhmtx: kaychra7 lik kol commande dyalach
-- nrwnoua?: tagi lbot w solou, wla kteb nrwnoua? w soalek, w ghadi yjawbek
+- psps: kteb psps w soalek, w lbot yjawbek; jawb 3la jawab dyalo bach tkamal lhadra bla ma t3awd psps
 - pfp: jawb 3la message dyal chi wa7d, w lbot ysift tsawrat profil dyalo
 - kick: jawb 3la message dyal chi wa7d, w lbot ykhrajo men lgroupe
 - close: kayssad lgroupe, ghir ladmine li yqadro yktbo
@@ -670,13 +672,35 @@ const ADMIN_TEXT = `- promote: Admin UP
 - add: Add members`
 
 
-// nrwnoua? — question au bot, reponse courte en darija latine via Groq.
-// La cle reste locale : GROQ_API_KEY ou groq-key.txt (ignore par Git),
-// jamais dans le code, jamais partagee.
+// psps — conversation avec le bot, reponse courte en darija latine via Groq.
+// "psps <question>" demarre ; repondre (citer) a la reponse du bot continue
+// la conversation avec le contexte, sans reecrire psps. Le bot cite chaque
+// question. La cle reste locale : GROQ_API_KEY ou groq-key.txt (ignore par
+// Git), jamais dans le code, jamais partagee.
 const GROQ_MODEL = 'openai/gpt-oss-20b'
-const GROQ_COOLDOWN_MS = 20000
+const GROQ_COOLDOWN_MS = 3000
 const groqLastBySender = new Map()
 let groqBusy = false
+
+// Contexte des conversations psps, par id du message de reponse du bot.
+// Garde sur disque (tmp/, ignore par Git) pour survivre a un reboot.
+const PSPS_FILE = './tmp/psps.json'
+let pspsThreads = {}
+try { pspsThreads = JSON.parse(fs.readFileSync(PSPS_FILE, 'utf8')) } catch {}
+function savePspsThread (chatId, sentId, history) {
+  if (!chatId || !sentId) return
+  pspsThreads[`${chatId}:${sentId}`] = { chatId, at: Date.now(), history: history.slice(-12) }
+  const keys = Object.keys(pspsThreads)
+  if (keys.length > 200) {
+    keys.sort((a, b) => (pspsThreads[a].at || 0) - (pspsThreads[b].at || 0))
+    for (const k of keys.slice(0, keys.length - 200)) delete pspsThreads[k]
+  }
+  try { fs.writeFileSync(PSPS_FILE, JSON.stringify(pspsThreads)) } catch {}
+}
+function getPspsThread (chatId, quotedId) {
+  if (!chatId || !quotedId) return null
+  return pspsThreads[`${chatId}:${quotedId}`] || null
+}
 
 function groqKey () {
   const envKey = (process.env.GROQ_API_KEY || '').trim()
@@ -686,7 +710,7 @@ function groqKey () {
   } catch { return '' }
 }
 
-async function askGroq (question, sender = '', fetchImpl = globalThis.fetch) {
+async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, history = []) {
   const q = String(question || '').trim().slice(0, 1000)
   if (!q) { const e = new Error('no-question'); e.code = 'NO_QUESTION'; throw e }
   const key = groqKey()
@@ -700,6 +724,13 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch) {
   groqBusy = true
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 30000)
+  const past = (Array.isArray(history) ? history : [])
+    .filter(h => (h?.role === 'user' || h?.role === 'assistant') && String(h.content || '').trim())
+    .slice(-12)
+    .map(h => ({ role: h.role, content: String(h.content).trim().slice(0, 1000) }))
+  const nowText = new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Africa/Casablanca', dateStyle: 'full', timeStyle: 'short'
+  }).format(new Date())
   try {
     const res = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -710,7 +741,8 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch) {
         temperature: 0.4,
         max_tokens: 220,
         messages: [
-          { role: 'system', content: 'Nta bot WhatsApp smito IDOSR. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Ma tktebch markdown twil. Ila ma 3reftich, gol ma 3reftch.' },
+          { role: 'system', content: `Nta bot WhatsApp smito IDOSR. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. Ila ma 3reftich b sah, gol ma 3reftch.` },
+          ...past,
           { role: 'user', content: q }
         ]
       })
@@ -727,36 +759,39 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch) {
 }
 
 function groqErrorText (e) {
-  if (e?.code === 'NO_KEY') return 'nrwnoua? ma khdamach daba: khass lowner y7at cle Groq f groq-key.txt 3la lhost dyal lbot'
+  if (e?.code === 'NO_KEY') return 'psps ma khdamach daba: khass lowner y7at cle Groq f groq-key.txt 3la lhost dyal lbot'
   if (e?.code === 'COOLDOWN') return 'tsna chwiya w 3awd solni, ma tktarch las2ila f marra wa7da'
-  if (e?.code === 'NO_QUESTION') return 'kteb soalek: nrwnoua? chno bghiti ta3raf?'
+  if (e?.code === 'NO_QUESTION') return 'kteb soalek: psps chno bghiti ta3raf?'
   return 'ma qdrtch njawb daba, 3awd jarreb men ba3d'
 }
 
-function isBotMentioned (m) {
-  const mentioned = getMentioned(m)
-  if (!mentioned.length) return false
-  const botIds = [sock?.user?.id, sock?.user?.lid, sock?.user?.jid, global.botNumberCode].filter(Boolean).map(digitsOf)
-  return mentioned.some(jid => botIds.includes(digitsOf(jid)))
-}
-
-// Tag du bot dans un groupe + question : le bot repond. Les vraies
-// commandes restent gerees par handleCommand, sans double reponse.
-async function handleMentionQuestion (m) {
+// Repondre (citer) a une reponse psps du bot continue la conversation :
+// pas besoin de reecrire psps, le contexte suit, et le bot cite la
+// question. Les autres commandes citees (del, pfp...) restent des commandes.
+async function handlePspsFollowUp (m) {
   const chatId = m.key.remoteJid
-  if (!chatId?.endsWith('@g.us') || m.key.fromMe || !isBotMentioned(m)) return false
+  if (!chatId || m.key.fromMe) return false
+  const quoted = getQuoted(m)
+  const thread = getPspsThread(chatId, quoted?.stanzaId)
+  if (!thread) return false
   const text = getText(m).trim()
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
-  const first = (clean.split(/\s+/)[0] || '').toLowerCase()
-  if (COMMANDS.includes(first)) return false
-  const question = clean.replace(/@\d+/g, ' ').replace(/\s+/g, ' ').trim()
-  const sender = m.key.participant || ''
+  const [rawFirst, ...rest] = clean.split(/\s+/)
+  const first = (rawFirst || '').toLowerCase()
+  if (COMMANDS.includes(first) && first !== 'psps') return false
+  const question = (first === 'psps' ? rest.join(' ') : clean).trim()
+  const sender = chatId.endsWith('@g.us') ? (m.key.participant || '') : chatId
   const react = async (t) => { try { await sock.sendMessage(chatId, { react: { text: t, key: m.key } }) } catch {} }
   await react('🔄')
   let failed = false
   try {
-    const answer = await askGroq(question, sender)
-    await sock.sendMessage(chatId, { text: answer }, { quoted: m })
+    const answer = await askGroq(question, sender, globalThis.fetch, thread.history || [])
+    const sent = await sock.sendMessage(chatId, { text: answer }, { quoted: m })
+    savePspsThread(chatId, sent?.key?.id, [
+      ...(thread.history || []),
+      { role: 'user', content: question },
+      { role: 'assistant', content: answer }
+    ])
   } catch (e) {
     failed = true
     await sock.sendMessage(chatId, { text: groqErrorText(e) }, { quoted: m })
@@ -818,9 +853,15 @@ async function handleCommand (m) {
     return
   }
 
-  if (cmd === 'nrwnoua?' || cmd === 'nrwnoua') {
+  if (cmd === 'psps') {
+    const question = args.join(' ')
     try {
-      await reply(await askGroq(args.join(' '), sender))
+      const answer = await askGroq(question, sender)
+      const sent = await reply(answer)
+      savePspsThread(chatId, sent?.key?.id, [
+        { role: 'user', content: question },
+        { role: 'assistant', content: answer }
+      ])
     } catch (e) {
       await replyErr(groqErrorText(e))
     }
@@ -1386,7 +1427,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, handleMentionQuestion, groqErrorText }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, handlePspsFollowUp, groqErrorText }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
