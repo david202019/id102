@@ -17,7 +17,7 @@
 ![Platform](https://img.shields.io/badge/Termux%20%7C%20Linux%20%7C%20Windows-e01e1e?style=flat-square)
 ![Version](https://img.shields.io/badge/version-1.25.0-e01e1e?style=flat-square)
 
-**Bot WhatsApp personnel, léger et rapide.** Commandes sans préfixe, liaison par code d'appairage, pensé pour tourner 24/7 sur un téléphone (Termux) ou un PC.
+**Bot WhatsApp personnel, léger et rapide.** Commandes sans préfixe, liaison par code d'appairage, gestion de groupe, téléchargements et assistant IA `psps` avec vision, pensé pour tourner 24/7 sur un téléphone (Termux) ou un PC.
 
 Instagram : [@s7_osly](https://instagram.com/s7_osly)
 
@@ -77,12 +77,49 @@ Ou directement dans le groupe, en tant que propriétaire : `reboot` — le bot s
 
 Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsApp sont en darija latine.
 
+### `menu` — liste publique
+
+```text
+- menu: Command list
+- admin: Owner's orders
+- pfp: Don't try it
+- kick: Don't try it
+- close: lock the group
+- open: Open the group
+- img: sticker to image
+- vid: sticker to video
+- wipe: Delete group messages
+- del: Delete message
+- delmine: Delete bot messages
+- lock: Message lock
+- unlock: Open messages
+- antidelete: Delete ban
+- antideleteoff: Stop deletion
+- play: Video download
+- music: Music download
+- mfhmtx: Explain commands
+- psps: Ask bot
+```
+
+### `admin` — section du propriétaire
+
+```text
+- promote: Admin UP
+- reboot: Update and restart
+- tagall: Don't try it
+- stop: Don't try it
+- promote: Admin UP
+- add: Add members
+```
+
+### Explication de chaque commande
+
 | Commande | Explication |
 |---|---|
-| `menu` | Affiche la liste des commandes publiques |
-| `admin` | Affiche les commandes du bot et la section réservée au propriétaire |
+| `menu` | Affiche la liste publique des commandes ci-dessus |
+| `admin` | Affiche uniquement la section du propriétaire ci-dessus |
 | `mfhmtx` | Explique le rôle de chaque commande en darija latine |
-| `psps <question>` | Démarre une conversation avec le bot ; ensuite, répondre (citer) à sa réponse continue la conversation avec le contexte, sans réécrire `psps`. Réponse courte en darija latine via plusieurs API IA qui tournent à chaque question pour varier les réponses : Groq (`openai/gpt-oss-20b`), Gemini (`gemini-3.5-flash-lite`), OpenRouter (`openrouter/free`, modèles gratuits), Mistral (`mistral-small-latest`) et Cerebras (`gpt-oss-120b`). Si un fournisseur échoue ou atteint sa limite (429), le bot essaie automatiquement le suivant. Court délai anti-spam entre deux questions. **Vision** : image avec légende `psps <question>` (ou `psps` seul pour décrire/lire l'image), ou réponse citant une image avec `psps <question>` ou la question seule : le bot télécharge l'image via Baileys, la lit (texte et contenu) et répond en darija latine, Gemini vision d'abord puis Groq vision (`meta-llama/llama-4-scout-17b-16e-instruct`, modifiable via `GROQ_VISION_MODEL` / `GEMINI_VISION_MODEL`) en repli ; limite 8 MB par image. Répondre à la réponse du bot continue ensuite la conversation avec le contexte |
+| `psps <question>` | Pose une question au bot ; voir la section dédiée ci-dessous |
 | `pfp` | En répondant à un message, envoie la photo de profil de son auteur |
 | `kick` | En répondant à un message, expulse son auteur du groupe |
 | `close` | Ferme le groupe : seuls les administrateurs peuvent écrire |
@@ -95,14 +132,24 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 | `promote` | Promeut la personne mentionnée administrateur, puis envoie sa photo et l'audio |
 | `lock` | Active l'effacement automatique de tous les messages du groupe |
 | `unlock` | Désactive l'effacement automatique activé par `lock` |
-| `tagall` | Mentionne tous les membres du groupe sans afficher leurs noms |
+| `tagall` | Mentionne tous les membres du groupe sans afficher leurs noms, avec le message `lol` |
 | `antidelete` | Active la republication des messages effacés pour tout le monde |
 | `antideleteoff` | Désactive l'anti-suppression |
 | `play <lien>` | Télécharge la vidéo ou l'image du lien et l'envoie dans la discussion |
 | `music <lien>` | Télécharge la musique du lien et l'envoie en audio |
+| `reboot` | Propriétaire uniquement : met à jour le bot (`git pull`) et le redémarre |
+| `stop` | Propriétaire uniquement : ferme le groupe et expulse les membres, sauf le propriétaire et le bot |
 | `add` | Ajoute jusqu'à 100 membres, un numéro par ligne après la commande |
-| `stop` | Propriétaire uniquement : ferme le groupe et expulse les membres |
-| `reboot` | Propriétaire uniquement : met à jour le bot et le redémarre |
+
+## 🤖 `psps` — assistant IA avec vision
+
+- **Démarrer** : `psps <question>` une seule fois au début. Le bot cite la question et répond en darija latine.
+- **Continuer** : répondre (citer) à la réponse du bot suffit pour poursuivre la conversation avec le contexte, sans réécrire `psps`. Le bot cite chaque nouveau message, et ainsi de suite.
+- **Plusieurs API en rotation** : Groq (`openai/gpt-oss-20b`), Gemini (`gemini-3.5-flash-lite`), OpenRouter (`openrouter/free`), Mistral (`mistral-small-latest`) et Cerebras (`gpt-oss-120b`) se relaient à chaque question pour varier les réponses. Si un fournisseur échoue ou atteint sa limite (429), le bot essaie automatiquement le suivant. Une seule clé suffit pour démarrer ; les clés restent locales, voir la section Sécurité.
+- **Vision** : envoyer une image avec la légende `psps <question>` (ou `psps` seul pour la décrire et la lire), ou répondre (citer) à une image avec `psps <question>` ou simplement la question. Le bot télécharge l'image via Baileys, lit le texte et le contenu, puis répond en darija latine. Gemini vision d'abord, Groq vision (`meta-llama/llama-4-scout-17b-16e-instruct`) en repli, image de 8 MB maximum. Répondre ensuite à sa réponse continue la conversation avec le contexte.
+- **Identité** : le bot ne met ni nom ni version dans ses réponses. À la question « chkoun nta » / « chno smiytek », il répond exactement `diha f krk` (ou `ديها فكرك` si la question est en arabe).
+- **Heure locale** : une question sur l'heure actuelle est répondue directement, sans appel API.
+- Court délai anti-spam entre deux questions.
 
 ## 🔐 Sécurité
 
