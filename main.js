@@ -1172,6 +1172,18 @@ function instaCookieHeader () {
     return pairs.length ? pairs.join('; ') : null
   } catch { return null }
 }
+// Les URLs CDN Instagram portent la taille dans stp=dst-jpg_s150x150 :
+// demander s1080x1080 donne la grande version. On verifie qu'elle
+// repond avant de la garder, sinon on garde l'originale.
+async function upgradeInstaPic (url, fetchImpl = globalThis.fetch) {
+  const big = String(url).replace(/s(150|240|320)x\1/g, 's1080x1080')
+  if (big === url) return url
+  try {
+    const res = await fetchImpl(big, { headers: { 'user-agent': 'Mozilla/5.0', referer: 'https://www.instagram.com/' } })
+    if (res?.ok) return big
+  } catch {}
+  return url
+}
 async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
   const cookie = instaCookieHeader()
   const csrf = cookie?.match(/csrftoken=([^;]+)/)?.[1]
@@ -1214,8 +1226,25 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
     if (res?.ok) {
       const j = await res.json()
       const hit = (j?.users || []).map(x => x?.user).find(u => String(u?.username || '').toLowerCase() === username.toLowerCase())
-      const pic = hit?.profile_pic_url_hd || hit?.profile_pic_url
-      if (pic) return pic
+      if (hit) {
+        // La photo de topsearch est petite (150x150, floue). Avec l'id
+        // du compte, users/<id>/info/ donne la version HD.
+        const id = hit.pk || hit.id
+        if (id) {
+          for (const infoUrl of [`https://i.instagram.com/api/v1/users/${id}/info/`, `https://www.instagram.com/api/v1/users/${id}/info/`]) {
+            try {
+              const r = await fetchImpl(infoUrl, { headers: { ...base, accept: 'application/json' } })
+              if (!r?.ok) { errors.push('info ' + r?.status); continue }
+              const u = (await r.json())?.user
+              const hd = u?.hd_profile_pic_url_info?.url || u?.profile_pic_url_hd
+              if (hd && String(u?.username || '').toLowerCase() === username.toLowerCase()) return hd
+              errors.push('info no hd')
+            } catch (e) { errors.push('info ' + e.message) }
+          }
+        }
+        const pic = hit.profile_pic_url_hd || hit.profile_pic_url
+        if (pic) return await upgradeInstaPic(pic, fetchImpl)
+      }
       errors.push('search no match')
     } else errors.push('search ' + res?.status)
   } catch (e) { errors.push('search ' + e.message) }
@@ -1243,7 +1272,7 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
               .match(/"profile_pic_url"\s*:\s*"([^"]+)"/)
         }
       }
-      if (m) return m[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&').replace(/\\\//g, '/')
+      if (m) return await upgradeInstaPic(m[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&').replace(/\\\//g, '/'), fetchImpl)
       errors.push('html no pic')
     } else errors.push('html ' + (res?.status || '') + ' login')
   } catch (e) { errors.push('html ' + e.message) }
