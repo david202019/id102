@@ -1162,8 +1162,10 @@ function instaCookieHeader () {
   try {
     if (!fs.existsSync('./cookies.txt')) return null
     const pairs = []
-    for (const line of fs.readFileSync('./cookies.txt', 'utf8').split(/\r?\n/)) {
-      if (!line || line.startsWith('#')) continue
+    for (let line of fs.readFileSync('./cookies.txt', 'utf8').split(/\r?\n/)) {
+      // HttpOnly cookies (sessionid) are written "#HttpOnly_.instagram.com ..."
+      if (line.startsWith('#HttpOnly_')) line = line.slice('#HttpOnly_'.length)
+      else if (!line || line.startsWith('#')) continue
       const p = line.split('\t')
       if (p.length >= 7 && /instagram\.com$/i.test(p[0].replace(/^\./, ''))) pairs.push(p[5] + '=' + p[6])
     }
