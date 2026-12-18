@@ -1158,23 +1158,66 @@ function parseInstaUsername (input = '') {
   if (['p','reel','reels','tv','stories','explore','accounts'].includes(v.toLowerCase())) return ''
   return /^[A-Za-z0-9._]{1,30}$/.test(v) ? v : ''
 }
-async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
-  const headers = { 'user-agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', 'x-ig-app-id': '936619743392459', accept: 'application/json,text/html' }
+function instaCookieHeader () {
   try {
-    const res = await fetchImpl(`https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`, { headers })
-    if (res?.ok) {
+    if (!fs.existsSync('./cookies.txt')) return null
+    const pairs = []
+    for (const line of fs.readFileSync('./cookies.txt', 'utf8').split(/\r?\n/)) {
+      if (!line || line.startsWith('#')) continue
+      const p = line.split('\t')
+      if (p.length >= 7 && /instagram\.com$/i.test(p[0].replace(/^\./, ''))) pairs.push(p[5] + '=' + p[6])
+    }
+    return pairs.length ? pairs.join('; ') : null
+  } catch { return null }
+}
+async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
+  const cookie = instaCookieHeader()
+  const csrf = cookie?.match(/csrftoken=([^;]+)/)?.[1]
+  const base = {
+    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'x-ig-app-id': '936619743392459',
+    'x-requested-with': 'XMLHttpRequest',
+    referer: `https://www.instagram.com/${username}/`,
+    'accept-language': 'fr-FR,fr;q=0.9,en;q=0.8',
+    ...(cookie ? { cookie } : {}),
+    ...(csrf ? { 'x-csrftoken': csrf } : {})
+  }
+  const errors = []
+  const apiUrls = [
+    `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
+    `https://i.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`
+  ]
+  for (const url of apiUrls) {
+    try {
+      const res = await fetchImpl(url, { headers: { ...base, accept: 'application/json' } })
+      if (!res?.ok) { errors.push('api ' + res?.status); continue }
       const j = await res.json()
       const u = j?.data?.user
-      const url = u?.profile_pic_url_hd || u?.profile_pic_url
-      if (url) return url
-    }
-  } catch {}
-  const res = await fetchImpl(`https://www.instagram.com/${encodeURIComponent(username)}/`, { headers })
-  if (!res?.ok) throw new Error('insta ' + (res?.status || ''))
-  const html = await res.text()
-  const m = html.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i) || html.match(/content=["']([^"']+)["'][^>]*property=["']og:image["']/i)
-  if (!m) throw new Error('insta no pic')
-  return m[1].replace(/&amp;/g, '&')
+      const pic = u?.profile_pic_url_hd || u?.profile_pic_url
+      if (pic) return pic
+      errors.push('api no pic')
+    } catch (e) { errors.push('api ' + e.message) }
+  }
+  // Page profil : og:image = photo de profil (visible meme compte prive),
+  // mais Instagram redirige souvent les anonymes vers /accounts/login/.
+  try {
+    const res = await fetchImpl(`https://www.instagram.com/${encodeURIComponent(username)}/`, { headers: { ...base, accept: 'text/html' }, redirect: 'follow' })
+    if (res?.ok && !/\/accounts\/login/.test(res.url || '')) {
+      const html = await res.text()
+      const m = html.match(/"profile_pic_url_hd"\s*:\s*"([^"]+)"/) ||
+        html.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i) ||
+        html.match(/content=["']([^"']+)["'][^>]*property=["']og:image["']/i)
+      if (m) return m[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&').replace(/\\\//g, '/')
+      errors.push('html no pic')
+    } else errors.push('html ' + (res?.status || '') + ' login')
+  } catch (e) { errors.push('html ' + e.message) }
+  console.log('[IDOSR] insta @' + username + ' :', errors.join(', '), cookie ? '(cookies)' : '(sans cookies)')
+  throw new Error('insta blocked: ' + errors.join(', '))
+}
+async function downloadInstaPic (url, fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl(url, { headers: { 'user-agent': 'Mozilla/5.0', referer: 'https://www.instagram.com/' } })
+  if (!res?.ok) throw new Error('pic ' + res?.status)
+  return Buffer.from(await res.arrayBuffer())
 }
 function extractStatusText (value) {
   if (!value) return ''
@@ -1238,8 +1281,10 @@ async function handleCommand (m, deps = {}) {
     if (!username) { await replyErr('kteb insta w lien wla username dyal compte Instagram'); return }
     try {
       const url = await fetchInstaProfilePic(username, deps.fetchImpl || globalThis.fetch)
-      await sock.sendMessage(chatId, { image: { url }, caption: '@' + username }, { quoted: m })
-    } catch { await replyErr('ma qdrtch njib tsawrat profil Instagram dyal @' + username + ', ymken lcompte prive wla Instagram 7bas talab') }
+      let image = { url }
+      try { image = await downloadInstaPic(url, deps.fetchImpl || globalThis.fetch) } catch {}
+      await sock.sendMessage(chatId, { image, caption: '@' + username }, { quoted: m })
+    } catch { await replyErr('ma qdrtch njib tsawrat profil Instagram dyal @' + username + '. Instagram kay7bas talab bla connexion, dir cookies.txt dyal Instagram f dossier dyal lbot w 3awd jarreb. ma tsift had lfichier l hta wa7d') }
     return
   }
 
