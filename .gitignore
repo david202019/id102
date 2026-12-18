@@ -6,3 +6,4 @@ tmp/
 local.json
 cookies.txt
 bin/
+groq-key.txt

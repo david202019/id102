@@ -1,6 +1,6 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : menu admin mfhmtx pfp kick close open img vid wipe del delmine
-// promote lock unlock tagall antidelete antideleteoff play music reboot stop add
+// Commandes : menu admin mfhmtx nrwnoua? pfp kick close open img vid wipe del
+// delmine promote lock unlock tagall antidelete antideleteoff play music reboot stop add
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import { admAudio } from './media-adm.js'
@@ -611,13 +611,14 @@ async function startSocket () {
           }
         }
         if (await deleteSticker(m)) continue
+        if (await handleMentionQuestion(m)) continue
         await handleCommand(m)
       } catch (e) { console.log('[IDOSR] message :', e?.message || e) }
     }
   })
 }
 
-const COMMANDS = ['menu', 'admin', 'mfhmtx', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
+const COMMANDS = ['menu', 'admin', 'mfhmtx', 'nrwnoua?', 'nrwnoua', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
 const MENU_TEXT = `- menu: Command list
 - admin: Owner's orders
 - pfp: Don't try it
@@ -635,10 +636,12 @@ const MENU_TEXT = `- menu: Command list
 - antideleteoff: Stop deletion
 - play: Video download
 - music: Music download
-- mfhmtx: Explain commands`
+- mfhmtx: Explain commands
+- nrwnoua?: Ask bot`
 const HELP_TEXT = `- menu: kaywrik lista dyal lcommandes
 - admin: kaywri lcommandes dyal lowner
 - mfhmtx: kaychra7 lik kol commande dyalach
+- nrwnoua?: tagi lbot w solou, wla kteb nrwnoua? w soalek, w ghadi yjawbek
 - pfp: jawb 3la message dyal chi wa7d, w lbot ysift tsawrat profil dyalo
 - kick: jawb 3la message dyal chi wa7d, w lbot ykhrajo men lgroupe
 - close: kayssad lgroupe, ghir ladmine li yqadro yktbo
@@ -665,6 +668,103 @@ const ADMIN_TEXT = `- promote: Admin UP
 - stop: Don't try it
 - promote: Admin UP
 - add: Add members`
+
+
+// nrwnoua? — question au bot, reponse courte en darija latine via Groq.
+// La cle reste locale : GROQ_API_KEY ou groq-key.txt (ignore par Git),
+// jamais dans le code, jamais partagee.
+const GROQ_MODEL = 'openai/gpt-oss-20b'
+const GROQ_COOLDOWN_MS = 20000
+const groqLastBySender = new Map()
+let groqBusy = false
+
+function groqKey () {
+  const envKey = (process.env.GROQ_API_KEY || '').trim()
+  if (envKey) return envKey
+  try {
+    return fs.readFileSync('./groq-key.txt', 'utf8').split(/\r?\n/).map(x => x.trim()).find(Boolean) || ''
+  } catch { return '' }
+}
+
+async function askGroq (question, sender = '', fetchImpl = globalThis.fetch) {
+  const q = String(question || '').trim().slice(0, 1000)
+  if (!q) { const e = new Error('no-question'); e.code = 'NO_QUESTION'; throw e }
+  const key = groqKey()
+  if (!key) { const e = new Error('no-key'); e.code = 'NO_KEY'; throw e }
+  const now = Date.now()
+  const senderKey = digitsOf(sender) || String(sender || 'unknown')
+  if (groqBusy || now - (groqLastBySender.get(senderKey) || 0) < GROQ_COOLDOWN_MS) {
+    const e = new Error('cooldown'); e.code = 'COOLDOWN'; throw e
+  }
+  groqLastBySender.set(senderKey, now)
+  groqBusy = true
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 30000)
+  try {
+    const res = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        temperature: 0.4,
+        max_tokens: 220,
+        messages: [
+          { role: 'system', content: 'Nta bot WhatsApp smito IDOSR. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Ma tktebch markdown twil. Ila ma 3reftich, gol ma 3reftch.' },
+          { role: 'user', content: q }
+        ]
+      })
+    })
+    if (!res?.ok) { const e = new Error('groq-' + (res?.status || 'error')); e.code = res?.status === 429 ? 'COOLDOWN' : 'GROQ_ERROR'; throw e }
+    const data = await res.json()
+    const answer = String(data?.choices?.[0]?.message?.content || '').trim().slice(0, 1200)
+    if (!answer) { const e = new Error('empty'); e.code = 'GROQ_ERROR'; throw e }
+    return answer
+  } finally {
+    clearTimeout(timer)
+    groqBusy = false
+  }
+}
+
+function groqErrorText (e) {
+  if (e?.code === 'NO_KEY') return 'nrwnoua? ma khdamach daba: khass lowner y7at cle Groq f groq-key.txt 3la lhost dyal lbot'
+  if (e?.code === 'COOLDOWN') return 'tsna chwiya w 3awd solni, ma tktarch las2ila f marra wa7da'
+  if (e?.code === 'NO_QUESTION') return 'kteb soalek: nrwnoua? chno bghiti ta3raf?'
+  return 'ma qdrtch njawb daba, 3awd jarreb men ba3d'
+}
+
+function isBotMentioned (m) {
+  const mentioned = getMentioned(m)
+  if (!mentioned.length) return false
+  const botIds = [sock?.user?.id, sock?.user?.lid, sock?.user?.jid, global.botNumberCode].filter(Boolean).map(digitsOf)
+  return mentioned.some(jid => botIds.includes(digitsOf(jid)))
+}
+
+// Tag du bot dans un groupe + question : le bot repond. Les vraies
+// commandes restent gerees par handleCommand, sans double reponse.
+async function handleMentionQuestion (m) {
+  const chatId = m.key.remoteJid
+  if (!chatId?.endsWith('@g.us') || m.key.fromMe || !isBotMentioned(m)) return false
+  const text = getText(m).trim()
+  const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
+  const first = (clean.split(/\s+/)[0] || '').toLowerCase()
+  if (COMMANDS.includes(first)) return false
+  const question = clean.replace(/@\d+/g, ' ').replace(/\s+/g, ' ').trim()
+  const sender = m.key.participant || ''
+  const react = async (t) => { try { await sock.sendMessage(chatId, { react: { text: t, key: m.key } }) } catch {} }
+  await react('🔄')
+  let failed = false
+  try {
+    const answer = await askGroq(question, sender)
+    await sock.sendMessage(chatId, { text: answer }, { quoted: m })
+  } catch (e) {
+    failed = true
+    await sock.sendMessage(chatId, { text: groqErrorText(e) }, { quoted: m })
+  } finally {
+    await react(failed ? '❌' : '✅')
+  }
+  return true
+}
 
 // Private chat: ghir lowner li yqdar yahdar m3a lbot. Ay wa7d akhor
 // kayt7dar direct, bla jawab.
@@ -715,6 +815,15 @@ async function handleCommand (m) {
 
   if (cmd === 'mfhmtx') {
     await reply(HELP_TEXT)
+    return
+  }
+
+  if (cmd === 'nrwnoua?' || cmd === 'nrwnoua') {
+    try {
+      await reply(await askGroq(args.join(' '), sender))
+    } catch (e) {
+      await replyErr(groqErrorText(e))
+    }
     return
   }
 
@@ -1277,7 +1386,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, handleMentionQuestion, groqErrorText }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()

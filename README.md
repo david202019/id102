@@ -15,7 +15,7 @@
 ![Node](https://img.shields.io/badge/Node-%3E%3D20-e01e1e?style=flat-square&logo=node.js&logoColor=white)
 ![Baileys](https://img.shields.io/badge/Baileys-7.2.1-e01e1e?style=flat-square)
 ![Platform](https://img.shields.io/badge/Termux%20%7C%20Linux%20%7C%20Windows-e01e1e?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.20.0-e01e1e?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.21.0-e01e1e?style=flat-square)
 
 **Bot WhatsApp personnel, léger et rapide.** Commandes sans préfixe, liaison par code d'appairage, pensé pour tourner 24/7 sur un téléphone (Termux) ou un PC.
 
@@ -71,6 +71,7 @@ Ou directement dans le groupe, en tant que propriétaire : `reboot` — le bot s
 - Téléchargement de vidéos/images et de musique depuis un lien
 - Gestion de groupe : expulsion, fermeture, ajout en masse, mention cachée
 - En discussion privée, seul le propriétaire peut parler au bot : tout autre expéditeur est bloqué immédiatement, sans réponse
+- Questions au bot : mentionner le bot dans un groupe avec une question, ou `nrwnoua? <question>`, réponse courte en darija latine via Groq
 
 ## 🧩 Commandes
 
@@ -81,6 +82,7 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 | `menu` | Affiche la liste des commandes publiques |
 | `admin` | Affiche les commandes du bot et la section réservée au propriétaire |
 | `mfhmtx` | Explique le rôle de chaque commande en darija latine |
+| `nrwnoua? <question>` | Pose une question au bot (ou le mentionner dans un groupe) ; réponse courte en darija latine via Groq (`openai/gpt-oss-20b`), avec un délai anti-spam entre deux questions |
 | `pfp` | En répondant à un message, envoie la photo de profil de son auteur |
 | `kick` | En répondant à un message, expulse son auteur du groupe |
 | `close` | Ferme le groupe : seuls les administrateurs peuvent écrire |
@@ -106,11 +108,12 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 
 - Ne partage **jamais** le dossier `id102Session/` : c'est la clé de liaison du bot.
 - `cookies.txt` (optionnel, pour Instagram) reste local et ignoré par Git.
+- Clé Groq pour `nrwnoua?` : créer une clé sur [console.groq.com](https://console.groq.com), puis la mettre **uniquement en local** dans un fichier `groq-key.txt` à la racine du bot (une seule ligne, ignoré par Git) ou dans la variable d'environnement `GROQ_API_KEY`. Ne jamais l'envoyer dans un chat ni la publier sur GitHub. Sans clé, le bot répond simplement que la fonction n'est pas configurée.
 - Une seule instance par numéro. Le bot doit être **admin du groupe** pour expulser, ajouter ou effacer les messages des autres.
 
 ## 🛠️ Stack
 
-`Node.js` · `JavaScript` · `Baileys` · `yt-dlp` · `gallery-dl` · `ffmpeg`
+`Node.js` · `JavaScript` · `Baileys` · `Groq` · `yt-dlp` · `gallery-dl` · `ffmpeg`
 
 ## ⚠️ Avertissement
 

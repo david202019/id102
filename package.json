@@ -3,7 +3,7 @@
     "pino": "^9.0.0",
     "@whiskeysockets/baileys": "7.2.1"
   },
-  "description": "Bot WhatsApp IDOSR — menu admin pfp kick close open img vid wipe del delmine promote lock unlock tagall antidelete play music reboot stop add",
+  "description": "Bot WhatsApp IDOSR — menu admin mfhmtx nrwnoua? pfp kick close open img vid wipe del delmine promote lock unlock tagall antidelete play music reboot stop add",
   "engines": {
     "node": ">=20"
   },
@@ -14,5 +14,5 @@
     "start": "node index.js"
   },
   "type": "module",
-  "version": "1.20.0"
+  "version": "1.21.0"
 }
