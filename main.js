@@ -745,6 +745,27 @@ function isBotParticipant (participant) {
   return mine.includes(digits)
 }
 
+// Nom affiche dans le profil WhatsApp du bot (ex. "delta 4") : c'est
+// cette identite que psps doit utiliser, jamais celle du modele IA.
+// Baileys expose le contact du compte connecte dans sock.user ; selon
+// la liaison, le nom arrive dans notify, name, verifiedName ou username.
+function botProfileName () {
+  const user = sock?.user || {}
+  for (const raw of [user.notify, user.name, user.verifiedName, user.username]) {
+    const name = String(raw || '').replace(/[\r\n"«»`]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
+    // '~' est le nom temporaire pose par Baileys pendant l'appairage.
+    if (name && name !== '~' && !/^chat\s*gpt$/i.test(name)) return name
+  }
+  return 'IDOSR'
+}
+
+function isIdentityQuestion (q) {
+  const t = String(q || '').toLowerCase()
+  return /(chkoun|chkon|chkun|شكون|من أنت|من انت).{0,15}(nta|nti|نتا|نتي|أنت|انت)/.test(t) ||
+    /(chno|chnou|شنو|ما).{0,15}(smiyt|smitek|smiytek|سميتك|اسمك)/.test(t) ||
+    /qui es[- ]tu|ton nom|your name|who are you/.test(t)
+}
+
 function groqKey () {
   const envKey = (process.env.GROQ_API_KEY || '').trim()
   if (envKey) return envKey
@@ -773,6 +794,9 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   // La question de l'heure se repond localement : pas d'appel Groq,
   // donc jamais de "ma 3reftch" ni d'erreur reseau pour ca.
   if (isTimeQuestion(q)) return localTimeAnswer()
+  // L'identite se repond localement avec le nom du profil WhatsApp :
+  // le modele ne doit jamais se presenter sous un autre nom.
+  if (isIdentityQuestion(q)) return `ana ${botProfileName()}, lbot dyal had lgroupe`
   const key = groqKey()
   if (!key) { const e = new Error('no-key'); e.code = 'NO_KEY'; throw e }
   const senderKey = digitsOf(sender) || String(sender || 'unknown')
@@ -790,7 +814,8 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   const nowText = new Intl.DateTimeFormat('fr-FR', {
     timeZone: 'Africa/Casablanca', dateStyle: 'full', timeStyle: 'short'
   }).format(new Date())
-  const system = `Nta bot WhatsApp smito IDOSR. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
+  const profileName = botProfileName()
+  const system = `Nta bot WhatsApp, w smiytek f profil WhatsApp hiya "${profileName}". Had smiya hiya lhowiya dyalek : ila soalek chi wa7d chkoun nta wla chno smiytek, jawb b "${profileName}" b dabt. Ma tgol abadan ana ChatGPT, w ma t9adamch rassek b ay smiya okhra, w ila goltiha f message fat sahahha. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
     'Ila soalek chi wa7d 3lach golti chi haja wla 3lach ma jawbtich, fasar lih sabab b wadah, w ma t3awdch nafs ljoumla li golti qbal. ' +
     'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.'
   let lastError = null
@@ -829,7 +854,11 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
           throw e
         }
         const data = await res.json()
+        // Filet de securite : si le modele se presente quand meme comme
+        // ChatGPT, on remplace par le nom du profil WhatsApp.
         const answer = String(data?.choices?.[0]?.message?.content || '').trim().slice(0, 1200)
+          .replace(/\b(ana|je suis|i am|i'm)\s+chat\s*gpt\b/gi, `$1 ${profileName}`)
+          .replace(/\bsmiyti\s+(hiya\s+)?chat\s*gpt\b/gi, `smiyti ${profileName}`)
         if (!answer) {
           console.log(`[IDOSR] psps Groq reponse vide attempt=${attempt + 1} finish=${data?.choices?.[0]?.finish_reason || '?'}`)
           const e = new Error('empty'); e.code = 'GROQ_ERROR'; throw e
@@ -1546,7 +1575,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, botProfileName, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
