@@ -1172,17 +1172,27 @@ function instaCookieHeader () {
     return pairs.length ? pairs.join('; ') : null
   } catch { return null }
 }
-// Les URLs CDN Instagram portent la taille dans stp=dst-jpg_s150x150 :
-// demander s1080x1080 donne la grande version. On verifie qu'elle
-// repond avant de la garder, sinon on garde l'originale.
+// Les URLs CDN Instagram portent la taille dans stp=dst-jpg_s150x150.
+// On essaie s1080x1080 et sans stp, et on garde la version la plus
+// lourde en octets : un 200 ne garantit pas une image plus grande,
+// le CDN peut renvoyer la petite version quand meme.
 async function upgradeInstaPic (url, fetchImpl = globalThis.fetch) {
-  const big = String(url).replace(/s(150|240|320)x\1/g, 's1080x1080')
-  if (big === url) return url
-  try {
-    const res = await fetchImpl(big, { headers: { 'user-agent': 'Mozilla/5.0', referer: 'https://www.instagram.com/' } })
-    if (res?.ok) return big
-  } catch {}
-  return url
+  const candidates = [...new Set([
+    String(url).replace(/s(150|240|320)x\1/g, 's1080x1080'),
+    String(url).replace(/([?&])stp=[^&]*&?/, '$1').replace(/[?&]$/, ''),
+    url
+  ])]
+  let best = url, bestSize = -1
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchImpl(candidate, { headers: { 'user-agent': 'Mozilla/5.0', referer: 'https://www.instagram.com/' } })
+      if (!res?.ok) continue
+      const size = (await res.arrayBuffer()).byteLength
+      if (size > bestSize) { best = candidate; bestSize = size }
+    } catch {}
+  }
+  console.log('[IDOSR] insta pic upgrade :', bestSize, 'octets')
+  return best
 }
 async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
   const cookie = instaCookieHeader()
@@ -1215,7 +1225,7 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
       const pic = u?.profile_pic_url_hd || u?.profile_pic_url
       // Verifier que la reponse concerne bien le compte demande, sinon
       // on risque de renvoyer la photo du compte connecte (cookies).
-      if (pic && String(u?.username || '').toLowerCase() === username.toLowerCase()) return pic
+      if (pic && String(u?.username || '').toLowerCase() === username.toLowerCase()) { console.log('[IDOSR] insta @' + username + ' ok via api'); return pic }
       errors.push(pic ? 'api wrong user @' + (u?.username || '?') : 'api no pic')
     } catch (e) { errors.push('api ' + e.message) }
   }
@@ -1231,19 +1241,25 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
         // du compte, users/<id>/info/ donne la version HD.
         const id = hit.pk || hit.id
         if (id) {
-          for (const infoUrl of [`https://i.instagram.com/api/v1/users/${id}/info/`, `https://www.instagram.com/api/v1/users/${id}/info/`]) {
+          const mobile = { ...base, 'user-agent': 'Instagram 320.0.0.42.101 Android (33/13; 420dpi; 1080x2400; samsung; SM-S911B; dm3q; qcom; fr_FR; 567067343352427)', 'x-ig-app-id': '567067343352427' }
+          const attempts = [
+            [`https://i.instagram.com/api/v1/users/${id}/info/`, mobile],
+            [`https://i.instagram.com/api/v1/users/${id}/info/`, base],
+            [`https://www.instagram.com/api/v1/users/${id}/info/`, base]
+          ]
+          for (const [infoUrl, headers] of attempts) {
             try {
-              const r = await fetchImpl(infoUrl, { headers: { ...base, accept: 'application/json' } })
+              const r = await fetchImpl(infoUrl, { headers: { ...headers, accept: 'application/json' } })
               if (!r?.ok) { errors.push('info ' + r?.status); continue }
               const u = (await r.json())?.user
               const hd = u?.hd_profile_pic_url_info?.url || u?.profile_pic_url_hd
-              if (hd && String(u?.username || '').toLowerCase() === username.toLowerCase()) return hd
+              if (hd && String(u?.username || '').toLowerCase() === username.toLowerCase()) { console.log('[IDOSR] insta @' + username + ' ok via info hd'); return hd }
               errors.push('info no hd')
             } catch (e) { errors.push('info ' + e.message) }
           }
         }
         const pic = hit.profile_pic_url_hd || hit.profile_pic_url
-        if (pic) return await upgradeInstaPic(pic, fetchImpl)
+        if (pic) { console.log('[IDOSR] insta @' + username + ' ok via search, erreurs avant :', errors.join(', ') || 'aucune'); return await upgradeInstaPic(pic, fetchImpl) }
       }
       errors.push('search no match')
     } else errors.push('search ' + res?.status)
