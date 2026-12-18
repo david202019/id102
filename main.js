@@ -768,8 +768,13 @@ function isIdentityQuestion (q) {
     /(chno|chnou|شنو|ما).{0,10}(smiytek|smitek|سميتك|اسمك)/.test(t) ||
     /من أنت|من انت|qui es[- ]tu|ton nom|your name|who are you/.test(t)
 }
-// Question d'identite : plus de reponse toute faite, l'IA repond
-// logiquement (bot WhatsApp d'assistance), ton adapte au contexte.
+// Question d'identite : reponse selon qui demande. L'owner entend
+// "ana delta 5 machi delta 4", les autres "nta sou9k?" en rigolant.
+function identityAnswer (q, owner) {
+  const arabic = /[\u0600-\u06FF]/.test(String(q || ''))
+  if (owner) return arabic ? 'انا delta 5 ماشي delta 4' : 'ana delta 5 machi delta 4'
+  return arabic ? 'نتا سوقك؟' : 'nta sou9k?'
+}
 
 // Le nom du profil ne doit jamais apparaitre dans les reponses
 // (l'identite est repondue localement ci-dessous, sans le nom). Les modeles ont tendance a signer
@@ -782,7 +787,7 @@ function escapeRegExp (value) {
 function cleanPspsAnswer (text, profileName = botProfileName()) {
   let answer = String(text || '').trim()
   const namePattern = escapeRegExp(profileName).replace(/ /g, '\\s+')
-  const names = `(?:${namePattern}|delta\\s*4|delta|idosr|chat\\s*gpt|gemini|mistral|groq|openrouter|cerebras)`
+  const names = `(?:${namePattern}|delta\\s*4|delta(?!\\s*5\\b)|idosr|chat\\s*gpt|gemini|mistral|groq|openrouter|cerebras)`
   const version = `(?:\\s*(?:version\\s*)?v?\\d+(?:\\.\\d+){1,3})?`
   // Prefixe/signature en debut de reponse, repete si besoin :
   // "Delta v1.19.1. ...", "ana delta 4 : ...", "v1.19.1 - ..."
@@ -942,13 +947,14 @@ async function downloadPspsImage (source, downloadImpl = null) {
   return { buffer, mimetype, dataUrl: `data:${mimetype};base64,${buffer.toString('base64')}` }
 }
 
-async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, history = [], image = null) {
+async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, history = [], image = null, opts = {}) {
   const q = String(question || '').trim().slice(0, 1000) || (image ? PSPS_DEFAULT_IMAGE_QUESTION : '')
   if (!q) { const e = new Error('no-question'); e.code = 'NO_QUESTION'; throw e }
   if (!image) {
     // La question de l'heure se repond localement : pas d'appel IA,
     // donc jamais de "ma 3reftch" ni d'erreur reseau pour ca.
     if (isTimeQuestion(q)) return localTimeAnswer()
+    if (isIdentityQuestion(q)) return identityAnswer(q, opts.owner ?? isOwnerJid(sender))
   }
   const providers = availableProviders()
   let ordered
@@ -994,7 +1000,7 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   const nowText = new Intl.DateTimeFormat('fr-FR', {
     timeZone: 'Africa/Casablanca', dateStyle: 'full', timeStyle: 'short'
   }).format(new Date())
-  const system = `Nta bot WhatsApp dyal mosa3ada f had lgroup. Jawb dima jawab manti9i w mofid 3la soal. Ton dyalek ytbadel m3a lhadra : ila lhadra fiha dahk wla tflya, jawb b dahk w khfif ; ila soal ma39oul wla jiddi, jawb b jiddiya w wadah, bla dahk zayd. Ila soalek chi wa7d chkoun nta wla chno smiytek, jawb b manti9 : nta bot WhatsApp kay3awen nass f lgroup, bla ma tkteb smiya wla numero version, w bla ma tsigni jawabek. Ma tgol abadan ana ChatGPT wla ay smiya dyal modele. Ila messages li fato fihom smiya, version wla "diha f krk", ma t3awdhomch abadan. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
+  const system = `Nta bot WhatsApp dyal mosa3ada f had lgroup. Jawb dima jawab manti9i w mofid 3la soal. Ton dyalek ytbadel m3a lhadra : ila lhadra fiha dahk wla tflya, jawb b dahk w khfif ; ila soal ma39oul wla jiddi, jawb b jiddiya w wadah, bla dahk zayd. ${(opts.owner ?? isOwnerJid(sender)) ? 'Li kaysoalek daba howa lowner dyalek : ila soalek chkoun nta wla chno smiytek, gol lih ana delta 5 machi delta 4, w kamal lhadra 3adi.' : 'Ila soalek chi wa7d chkoun nta wla chno smiytek, jawbo b dahk : nta sou9k? w safi, bla ma tgol smiytek.'} Bla ma tsigni jawabek w bla numero version. Ma tgol abadan ana ChatGPT wla ay smiya dyal modele. Ila messages li fato fihom smiya, version wla "diha f krk", ma t3awdhomch abadan. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
     'Ila soalek chi wa7d 3lach golti chi haja wla 3lach ma jawbtich, fasar lih sabab b wadah, w ma t3awdch nafs ljoumla li golti qbal. ' +
     'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.' +
     (image ? ' Kayna tsawra m3a soal : choufha mzyan, qra ay ktaba fiha, w jawb 3la soal 3la 7sab chno bayn fiha b sah. Ila lktaba ma baynach mzyan, golha b wadah w ma tkhtara3ch.' : '')
@@ -1109,7 +1115,7 @@ async function handlePspsFollowUp (m, deps = {}) {
   const historyQuestion = imageSource ? `[tsawra] ${question || PSPS_DEFAULT_IMAGE_QUESTION}` : question
   try {
     const image = imageSource ? await downloadPspsImage(imageSource, deps.downloadImageImpl || null) : null
-    const answer = await askGroq(question, sender, deps.fetchImpl || globalThis.fetch, thread.history || [], image)
+    const answer = await askGroq(question, sender, deps.fetchImpl || globalThis.fetch, thread.history || [], image, { owner: await isOwnerInChat(chatId, sender, chatId.endsWith('@g.us'), m) })
     const sent = await sock.sendMessage(chatId, { text: answer }, { quoted: m })
     savePspsThread(chatId, sent?.key?.id, [
       ...(thread.history || []),
@@ -1393,7 +1399,7 @@ async function handleCommand (m, deps = {}) {
     const historyQuestion = imageSource ? `[tsawra] ${question || PSPS_DEFAULT_IMAGE_QUESTION}` : question
     try {
       const image = imageSource ? await downloadPspsImage(imageSource, deps.downloadImageImpl || null) : null
-      const answer = await askGroq(question, sender, deps.fetchImpl || globalThis.fetch, [], image)
+      const answer = await askGroq(question, sender, deps.fetchImpl || globalThis.fetch, [], image, { owner })
       const sent = await reply(answer)
       savePspsThread(chatId, sent?.key?.id, [
         { role: 'user', content: historyQuestion },
@@ -1971,7 +1977,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { parseInstaUsername, fetchInstaProfilePic, COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION }
+export { parseInstaUsername, fetchInstaProfilePic, COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
