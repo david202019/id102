@@ -1,5 +1,6 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : pfp vi bn8 FRG OVG menu admin stp stv VC rm adm SAM SSAM w9 ndlt
+// Commandes : menu admin pfp kick close open img vid wipe del delmine
+// promote lock unlock tagall antidelete antideleteoff play music reboot stop add
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
 import { admAudio } from './media-adm.js'
@@ -15,8 +16,6 @@ import makeWASocket, {
   Browsers
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
-// qrcode-terminal n'est chargé qu'en mode QR (import dynamique plus bas),
-// pour que le mode code marche sans npm install après un git pull.
 import fs from 'fs'
 import path from 'path'
 import { execFile } from 'child_process'
@@ -24,7 +23,6 @@ import { promisify } from 'util'
 const execFileAsync = promisify(execFile)
 
 const SESSION = process.env.SESSION_DIR || global.sessionFolder || 'id102Session'
-const VO_DIR = './tmp/viewonce'
 const STK_DIR = './tmp/stickers'
 const MSG_DIR = './tmp/messages'
 const AD_DIR = './tmp/antidelete'
@@ -35,7 +33,6 @@ const LOCAL_TMP = path.resolve('./tmp/local')
 try { fs.rmSync('./tmp/pyi', { recursive: true, force: true }) } catch {}
 fs.mkdirSync(LOCAL_TMP, { recursive: true })
 process.env.TMPDIR = LOCAL_TMP
-fs.mkdirSync(VO_DIR, { recursive: true })
 fs.mkdirSync(STK_DIR, { recursive: true })
 fs.mkdirSync(MSG_DIR, { recursive: true })
 fs.mkdirSync(AD_DIR, { recursive: true })
@@ -67,18 +64,13 @@ async function isOwnerInChat (chatId, sender, isGroup, m) {
   } catch { return false }
 }
 
-// Défaut (Wispbyte) : liaison web par code d'appairage, sans QR.
-// PAIRING=qr-android : identité Android + QR dans le terminal (test vi),
-// sans code d'appairage. Utiliser un SESSION_DIR séparé pour ce test.
-const useQR = process.env.PAIRING === 'qr-android'
-const dynamicAndroid = process.env.PAIRING === 'android-dynamic'
+// Liaison web par code d'appairage uniquement, sans QR.
 let sock = null
 let pairingTries = 0
 let pairingPrinted = false
 let awaitingCode = false
 let sessionInvalidated = false
 let hadValidSession = false
-const geminiLastUseBySender = new Map()
 
 async function getVersion () {
   // La version récupérée peut être périmée (isLatest=false) quand le réseau
@@ -108,7 +100,7 @@ async function getVersion () {
 }
 
 async function requestPairingCode () {
-  if (useQR || !sock || pairingPrinted || pairingTries >= 5) return
+  if (!sock || pairingPrinted || pairingTries >= 5) return
   pairingTries++
   awaitingCode = true
   try {
@@ -122,60 +114,13 @@ async function requestPairingCode () {
   }
 }
 
-async function printQR (qr) {
-  try {
-    const qrcode = (await import('qrcode-terminal')).default
-    console.log('\n[IDOSR] Scanne ce QR tout de suite dans WhatsApp du compte bot > Appareils liés > Lier un appareil :\n')
-    qrcode.generate(qr, { small: true })
-  } catch (e) {
-    console.log('[IDOSR] qrcode-terminal introuvable, lance npm install :', e?.message || e)
-  }
-}
-
-// Sauvegarde les médias "voir une fois" reçus, pour vi.
-// WhatsApp ne livre plus le view-once aux compagnons web (Ubuntu/Chrome) :
-// la session doit être appairée en identité Android (voir browser plus bas).
-function unwrapViewOnce (msg) {
-  if (!msg) return null
-  const inner = msg.ephemeralMessage?.message || msg.deviceSentMessage?.message || msg
-  return inner.viewOnceMessage?.message || inner.viewOnceMessageV2?.message || inner.viewOnceMessageV2Extension?.message || null
-}
-
-async function cacheViewOnce (m) {
-  try {
-    if (m.key?.isViewOnce && !m.message) {
-      console.log('[IDOSR] View-once reçu sans média (fanout indisponible pour ce compagnon) : ré-appairage en identité Android nécessaire.')
-      return
-    }
-    const inner = unwrapViewOnce(m.message)
-    if (!inner) return
-    const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null
-    if (!type) return
-    const media = inner.imageMessage || inner.videoMessage || inner.audioMessage
-    const buffer = await downloadMediaMessage(m, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage })
-    if (!buffer?.length) return
-    const id = m.key.id
-    fs.writeFileSync(path.join(VO_DIR, `${id}.bin`), buffer)
-    fs.writeFileSync(path.join(VO_DIR, `${id}.json`), JSON.stringify({ type, mimetype: media.mimetype || '', chatId: m.key.remoteJid, at: Date.now() }))
-    const files = fs.readdirSync(VO_DIR).filter(f => f.endsWith('.bin')).sort()
-    while (files.length > 50) {
-      const old = files.shift()
-      try { fs.unlinkSync(path.join(VO_DIR, old)); fs.unlinkSync(path.join(VO_DIR, old.replace('.bin', '.json'))) } catch {}
-    }
-    console.log('[IDOSR] View-once mis en cache :', type, id)
-  } catch (e) {
-    console.log('[IDOSR] cache viewonce :', e?.message || e)
-  }
-}
-
 // Tout sticker (normal, animé, lottie, audio, éphémère...) est supprimé
 // automatiquement, sans commande. Avant suppression, il est mis en cache
-// pour que stp (sticker -> image) et stv (sticker -> vidéo) puissent le
+// pour que img (sticker -> image) et vid (sticker -> vidéo) puissent le
 // convertir après coup, puisque le sticker disparaît du groupe.
 function extractSticker (msg) {
   if (!msg) return null
-  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message ||
-    msg.viewOnceMessageV2?.message || msg.deviceSentMessage?.message || msg
+  const inner = msg.ephemeralMessage?.message || msg.deviceSentMessage?.message || msg
   if (inner.stickerMessage) return inner.stickerMessage
   // Sticker audio : audioStickerMessage > message > stickerMessage (+ audioMessage intégré)
   const audioInner = inner.audioStickerMessage?.message
@@ -187,7 +132,7 @@ function extractSticker (msg) {
 
 function isSticker (m) {
   const msg = m.message || {}
-  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg
+  const inner = msg.ephemeralMessage?.message || msg
   return !!(inner.stickerMessage || inner.lottieStickerMessage || inner.audioStickerMessage || inner.audioStickerPackMessage || inner.stickerPackMessage)
 }
 
@@ -278,7 +223,7 @@ async function findSticker (chatId, quoted) {
 }
 
 // Conversion via ffmpeg (Termux : pkg install ffmpeg). Sans ffmpeg,
-// stp envoie le webp tel quel en image ; stv ne peut pas convertir.
+// img envoie le webp tel quel en image ; vid ne peut pas convertir.
 async function convertSticker (id, mode) {
   const base = path.join(STK_DIR, id)
   const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
@@ -312,11 +257,11 @@ async function convertSticker (id, mode) {
   return { buffer: fs.readFileSync(out), kind: 'video' }
 }
 
-// Cache des clés de messages reçus, pour VC (effacer le chat pour tout le
+// Cache des clés de messages reçus, pour wipe (effacer le chat pour tout le
 // monde). Le bot ne peut effacer que les messages qu'il a vus passer
 // pendant qu'il tournait ; les PDF et PPTX sont épargnés.
-// Mode SAM : dans un groupe où il est actif, tout message ou sticker reçu
-// est effacé pour tout le monde. SSAM l'arrête. État gardé sur disque.
+// Mode lock : dans un groupe où il est actif, tout message ou sticker reçu
+// est effacé pour tout le monde. unlock l'arrête. État gardé sur disque.
 const SAM_FILE = './tmp/sam.json'
 let samGroups = {}
 try { samGroups = JSON.parse(fs.readFileSync(SAM_FILE, 'utf8')) } catch {}
@@ -326,10 +271,10 @@ function setSam (chatId, on) {
   try { fs.writeFileSync(SAM_FILE, JSON.stringify(samGroups)) } catch {}
 }
 
-// Mode ndlt (anti-suppression) : WhatsApp ne permet pas d'empêcher un
+// Mode antidelete (anti-suppression) : WhatsApp ne permet pas d'empêcher un
 // expéditeur d'effacer son message pour tout le monde. Le bot garde donc
-// une copie des messages reçus pendant que ndlt est actif, et renvoie le
-// contenu dès que l'expéditeur tente de l'effacer. ndlt bascule on/off.
+// une copie des messages reçus pendant que antidelete est actif, et renvoie le
+// contenu dès que l'expéditeur tente de l'effacer. antidelete/antideleteoff.
 const NDLT_FILE = './tmp/ndlt.json'
 let ndltChats = {}
 try { ndltChats = JSON.parse(fs.readFileSync(NDLT_FILE, 'utf8')) } catch {}
@@ -338,7 +283,7 @@ function setNdlt (chatId, on) {
   else delete ndltChats[chatId]
   try { fs.writeFileSync(NDLT_FILE, JSON.stringify(ndltChats)) } catch {}
 }
-// Messages effacés par le bot lui-même (stickers, SAM, VC, rm) : ne pas les renvoyer.
+// Messages effacés par le bot lui-même (stickers, lock, wipe, del) : ne pas les renvoyer.
 const botDeletedIds = new Set()
 function markBotDeleted (id) {
   if (!id) return
@@ -350,8 +295,7 @@ async function cacheAntiDelete (m) {
   try {
     if (!ndltChats[m.key.remoteJid] || m.key.fromMe || !m.message) return
     if (m.message.protocolMessage) return
-    const msg = m.message.ephemeralMessage?.message || m.message.viewOnceMessage?.message ||
-      m.message.viewOnceMessageV2?.message || m.message.documentWithCaptionMessage?.message || m.message
+    const msg = m.message.ephemeralMessage?.message || m.message.documentWithCaptionMessage?.message || m.message
     const id = m.key.id
     const base = path.join(AD_DIR, id)
     const meta = {
@@ -395,7 +339,7 @@ async function cacheAntiDelete (m) {
         try { fs.unlinkSync(path.join(AD_DIR, old.replace('.json', ext))) } catch {}
       }
     }
-  } catch (e) { console.log('[IDOSR] cache ndlt :', e?.message || e) }
+  } catch (e) { console.log('[IDOSR] cache antidelete :', e?.message || e) }
 }
 
 async function repostDeleted (chatId, deletedId) {
@@ -406,7 +350,7 @@ async function repostDeleted (chatId, deletedId) {
     const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
     if (meta.chatId !== chatId) return
     const sender = meta.sender
-    const phrase = meta.repost ? 'يسحابلك غير حيت نتا ادمن راك مسحتيها؟ هانا رجعتها يلاه مسحها هههه نتا تمسح ونا نرجع تا تخرا لك 🥸' : 'مسحتيه هانا رجعتو ههه'
+    const phrase = meta.repost ? 'ys7ablik ghir 7it nta admin rak msa7tiha? hana rja3tha yalah msa7ha hhhh nta tmsa7 w ana nrja3 ta tkhra lik' : 'msa7tih hana rja3to hhh'
     const mention = `@${digitsOf(sender)} ${phrase}`
     const buffer = fs.existsSync(`${base}.bin`) ? fs.readFileSync(`${base}.bin`) : null
     let sent = null
@@ -438,16 +382,15 @@ async function repostDeleted (chatId, deletedId) {
       if (buffer) fs.writeFileSync(`${newBase}.bin`, buffer)
       fs.writeFileSync(`${newBase}.json`, JSON.stringify({ ...meta, repost: true, at: Date.now() }))
     }
-    console.log('[IDOSR] ndlt : message effacé renvoyé dans', chatId)
-  } catch (e) { console.log('[IDOSR] ndlt renvoi :', e?.message || e) }
+    console.log('[IDOSR] antidelete : message effacé renvoyé dans', chatId)
+  } catch (e) { console.log('[IDOSR] antidelete renvoi :', e?.message || e) }
 }
 
 const msgCacheFile = (chatId) => path.join(MSG_DIR, `${String(chatId).replace(/[^a-zA-Z0-9]/g, '_')}.json`)
 
 function documentInfo (msg) {
   if (!msg) return null
-  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message ||
-    msg.viewOnceMessageV2?.message || msg.documentWithCaptionMessage?.message || msg
+  const inner = msg.ephemeralMessage?.message || msg.documentWithCaptionMessage?.message || msg
   const doc = inner.documentMessage
   if (!doc) return null
   return { mimetype: doc.mimetype || '', fileName: doc.fileName || '' }
@@ -510,7 +453,7 @@ async function wipeChat (chatId, onlyOwn = false) {  const file = msgCacheFile(c
     await new Promise(r => setTimeout(r, 300))
   }
   fs.writeFileSync(file, JSON.stringify(kept))
-  console.log(`[IDOSR] VC dans ${chatId} : ${deleted} supprimés, ${failed} échecs, ${kept.length} gardés (PDF/PPTX ou échecs)`)
+  console.log(`[IDOSR] wipe dans ${chatId} : ${deleted} supprimés, ${failed} échecs, ${kept.length} gardés (PDF/PPTX ou échecs)`)
   return { total: entries.length, deleted, failed, kept: kept.length }
 }
 
@@ -552,7 +495,7 @@ async function isBotAdmin (chatId) {
 async function handleSessionInvalid () {
   if (sessionInvalidated) return
   sessionInvalidated = true
-  console.log(`[IDOSR] Session invalide (401) : sauvegarde et ${useQR ? 'nouveau QR' : 'nouveau code'} de liaison...`)
+  console.log('[IDOSR] Session invalide (401) : sauvegarde et nouveau code de liaison...')
   try {
     const backup = `${SESSION}-invalide-${new Date().toISOString().replace(/[:.]/g, '-')}`
     fs.renameSync(SESSION, backup)
@@ -567,26 +510,20 @@ async function handleSessionInvalid () {
 async function startSocket () {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION)
   const version = await getVersion()
-  const registered = !!state.creds?.registered
-  console.log(dynamicAndroid ? `[IDOSR] Identité dynamique : ${registered ? 'Android (session enregistrée, test vi)' : 'Web (appairage)'}` : useQR ? '[IDOSR] Identité : Android (QR, test vi)' : '[IDOSR] Identité : Web (code d’appairage)')
+  console.log('[IDOSR] Identité : Web (code d’appairage)')
   console.log(`[IDOSR] Session : ${SESSION}`)
   sock = makeWASocket({
     version,
     auth: state,
     printQRInTerminal: false,
-    // Défaut : code d'appairage, identité web. PAIRING=qr-android :
-    // identité Android (patch-baileys) pour tester la livraison view-once.
-    browser: (useQR || (dynamicAndroid && registered)) ? ['Chrome', 'Android', '15'] : Browsers.ubuntu('Chrome'),
+    browser: Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   })
   sock.ev.on('creds.update', saveCreds)
 
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update
-    if (qr) {
-      if (useQR) await printQR(qr)
-      else if (!pairingPrinted) await requestPairingCode()
-    }
+    if (qr && !pairingPrinted) await requestPairingCode()
     if (connection === 'open') {
       hadValidSession = true
       sessionInvalidated = false
@@ -599,7 +536,7 @@ async function startSocket () {
           const pending = JSON.parse(fs.readFileSync('./tmp/reboot-pending.json', 'utf8'))
           fs.unlinkSync('./tmp/reboot-pending.json')
           await sock.sendMessage(pending.chatId, {
-            text: 'Done ✅',
+            text: 'salina ✅',
             edit: { remoteJid: pending.chatId, id: pending.id, fromMe: true }
           })
         }
@@ -622,7 +559,7 @@ async function startSocket () {
       if (code === 401) { await handleSessionInvalid(); return }
       // Si la connexion tombe pendant l'attente du code / du scan, l'ancien code est mort :
       // on autorise un code / QR tout neuf à la prochaine connexion.
-      if (awaitingCode || useQR) pairingPrinted = false
+      if (awaitingCode) pairingPrinted = false
       if (awaitingCode && (code === 428 || code === 515)) {
         console.log('[IDOSR] Reconnexion, un nouveau code va s’afficher...')
         setTimeout(() => startSocket(), 3000)
@@ -636,7 +573,7 @@ async function startSocket () {
     for (const m of messages) {
       try {
         // Messages reçus pendant que le bot était éteint, livrés à la
-        // reconnexion (type append) : on les met en cache pour VC/ndlt,
+        // reconnexion (type append) : on les met en cache pour wipe/antidelete,
         // sans exécuter de commande ni supprimer de sticker en retard.
         if (type === 'append') {
           const proto = m.message?.protocolMessage
@@ -648,23 +585,23 @@ async function startSocket () {
           await cacheAntiDelete(m)
           continue
         }
-        // ndlt : l'expéditeur efface son message pour tout le monde
+        // antidelete : l'expéditeur efface son message pour tout le monde
         const proto = m.message?.protocolMessage
         if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
           await repostDeleted(m.key.remoteJid, proto.key.id)
           continue
         }
+        if (!m.message || m.key.fromMe) continue
+        if (await blockPrivateStranger(m)) continue
         cacheMessageKey(m)
         await cacheAntiDelete(m)
-        await cacheViewOnce(m)
-        if (!m.message || m.key.fromMe) continue
-        // Mode SAM actif dans ce groupe : tout message/sticker est effacé
-        // pour tout le monde, sauf SSAM qui arrête le mode.
+        // Mode lock actif dans ce groupe : tout message/sticker est effacé
+        // pour tout le monde, sauf unlock qui arrête le mode.
         if (samGroups[m.key.remoteJid] && m.key.remoteJid?.endsWith('@g.us')) {
           const t = getText(m).trim()
           const c = (t.startsWith(global.prefix) ? t.slice(1).trim() : t).split(/\s+/)[0]?.toLowerCase()
-          if (c !== 'ssam') {
-            const isCmd = ['menu','admin','pfp','vi','bn8','frg','ovg','stp','stv','vc','rm','adm','sam','w9','ndlt','sdlt','play','m3','reboot','stop','add','rmp'].includes(c)
+          if (c !== 'unlock') {
+            const isCmd = COMMANDS.includes(c)
             if (isCmd) { try { await sock.sendMessage(m.key.remoteJid, { react: { text: '🔄', key: m.key } }) } catch {} }
             await cacheSticker(m)
             markBotDeleted(m.key.id)
@@ -680,6 +617,51 @@ async function startSocket () {
   })
 }
 
+const COMMANDS = ['menu', 'admin', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
+const MENU_TEXT = `menu - lista dyal l2awamir
+pfp - tsawrat profil dyal li jawbti 3la message dyalo
+img - sticker ywli tsawra
+vid - sticker ywli video
+play <lien> - telecharger video wla tsawra
+music <lien> - telecharger oghnya
+admin - awamir lowner w ladmine`
+const ADMIN_TEXT = `awamir lbot:
+menu
+admin
+pfp
+kick
+close
+open
+img
+vid
+wipe
+del
+delmine
+promote
+lock
+unlock
+tagall
+antidelete
+antideleteoff
+play
+music
+
+awamir lowner:
+reboot
+stop
+add`
+
+// Private chat: ghir lowner li yqdar yahdar m3a lbot. Ay wa7d akhor
+// kayt7dar direct, bla jawab.
+async function blockPrivateStranger (m) {
+  const chatId = m.key.remoteJid || ''
+  if (chatId.endsWith('@g.us') || m.key.fromMe) return false
+  if (!chatId.endsWith('@s.whatsapp.net') && !chatId.endsWith('@lid')) return true
+  if (await isOwnerInChat(chatId, chatId, false, m)) return false
+  try { await sock.updateBlockStatus(chatId, 'block') } catch (e) { console.log('[IDOSR] block prive :', e?.message || e) }
+  return true
+}
+
 async function handleCommand (m) {
   const chatId = m.key.remoteJid
   const isGroup = chatId?.endsWith('@g.us')
@@ -689,7 +671,6 @@ async function handleCommand (m) {
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawCmd, ...args] = clean.split(/\s+/)
   const cmd = (rawCmd || '').toLowerCase()
-  const COMMANDS = ['menu', 'admin', 'pfp', 'vi', 'bn8', 'frg', 'ovg', 'stp', 'stv', 'vc', 'rm', 'adm', 'sam', 'ssam', 'w9', 'ndlt', 'sdlt', 'play', 'm3', 'reboot', 'stop', 'add', 'rmp']
   if (!COMMANDS.includes(cmd)) return
   const reply = (t) => sock.sendMessage(chatId, { text: t }, { quoted: m })
   // Réactions de commande, pour TOUTES les commandes : 🔄 dès la
@@ -706,127 +687,77 @@ async function handleCommand (m) {
   const quoted = getQuoted(m)
   const owner = await isOwnerInChat(chatId, sender, isGroup, m)
 
-  // .menu — tout le monde : message exact demandé
   if (cmd === 'menu') {
-    await sock.sendMessage(chatId, { text: 'سير تحوا او9' }, { quoted: m })
+    await reply(MENU_TEXT)
     return
   }
 
-  // .admin — ouvre le menu des commandes
   if (cmd === 'admin') {
-    if (!owner) { console.log('[IDOSR] admin refusé, expéditeur :', sender, m.key.participantAlt || '', m.key.remoteJidAlt || ''); await replyErr('dir dyalk aw9 mali 5dam 3ndk hhhh'); return }
-    await reply(`pfp
-vi
-bn8
-FRG
-OVG
-stp
-stv
-VC
-rm
-adm
-SAM
-SSAM
-w9
-ndlt
-sdlt
-play
-m3
-reboot
-stop
-add
-rmp
-menu
-admin`)
+    if (!owner) { await replyErr('had lcommande ghir lowner w ladmine'); return }
+    await reply(ADMIN_TEXT)
     return
   }
 
-  // .pfp — photo de profil de la personne citée
+  // pfp — photo de profil de la personne citée
   if (cmd === 'pfp') {
-    if (!quoted?.participant) { await replyErr('Réponds au message de la personne dont tu veux la photo de profil, puis écris pfp'); return }
+    if (!quoted?.participant) { await replyErr('jawb 3la message dyal li bghiti tsawrat profil dyalo, w kteb pfp'); return }
     try {
       const url = await sock.profilePictureUrl(quoted.participant, 'image')
       await sock.sendMessage(chatId, { image: { url } }, { quoted: m })
-    } catch { await replyErr('Cette personne n’a pas de photo de profil visible.') }
+    } catch { await replyErr('had chakhs ma 3ndo tsawrat profil bayna') }
     return
   }
 
-  // vi — revoir un média "voir une fois" (répondre au message, ou dernier reçu dans ce chat)
-  if (cmd === 'vi') {
-    let base = quoted?.stanzaId ? path.join(VO_DIR, quoted.stanzaId) : null
-    if (!base || !fs.existsSync(`${base}.bin`)) {
-      // Dernier view-once mis en cache dans ce chat
-      try {
-        const metas = fs.readdirSync(VO_DIR).filter(f => f.endsWith('.json'))
-          .map(f => ({ f, meta: JSON.parse(fs.readFileSync(path.join(VO_DIR, f), 'utf8')) }))
-          .filter(x => x.meta.chatId === chatId)
-          .sort((a, b) => (b.meta.at || 0) - (a.meta.at || 0))
-        if (metas.length) base = path.join(VO_DIR, metas[0].f.replace('.json', ''))
-      } catch {}
-    }
-    if (base && fs.existsSync(`${base}.bin`)) {
-      const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))
-      const buffer = fs.readFileSync(`${base}.bin`)
-      if (meta.type === 'video') await sock.sendMessage(chatId, { video: buffer, mimetype: meta.mimetype || 'video/mp4' }, { quoted: m })
-      else if (meta.type === 'audio') await sock.sendMessage(chatId, { audio: buffer, mimetype: meta.mimetype || 'audio/ogg', ptt: true }, { quoted: m })
-      else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
-      return
-    }
-    console.log('[IDOSR] vi : aucun média en cache pour', chatId, 'cité :', quoted?.stanzaId || '-')
-    await replyErr('Impossible de récupérer ce média : le bot n’était pas en ligne quand il a été envoyé, ou la session doit être ré-appairée en identité Android. Envoie une nouvelle photo vue une fois pendant que le bot est en ligne, puis réponds avec vi.')
-    return
-  }
-
-  // stp — sticker -> image ; stv — sticker (avec ou sans son) -> vidéo.
+  // img — sticker -> image ; vid — sticker (avec ou sans son) -> vidéo.
   // Le sticker cité, ou le dernier sticker reçu dans ce chat (mis en cache
   // avant sa suppression automatique).
-  if (cmd === 'stp' || cmd === 'stv') {
+  if (cmd === 'img' || cmd === 'vid') {
     const id = await findSticker(chatId, quoted)
-    if (!id) { await replyErr('Aucun sticker trouvé : envoie un sticker, puis écris ' + cmd); return }
+    if (!id) { await replyErr('ma l9it hta sticker: sift sticker w kteb ' + cmd); return }
     try {
-      const { buffer, kind } = await convertSticker(id, cmd === 'stp' ? 'image' : 'video')
+      const { buffer, kind } = await convertSticker(id, cmd === 'img' ? 'image' : 'video')
       if (kind === 'video') await sock.sendMessage(chatId, { video: buffer, mimetype: 'video/mp4' }, { quoted: m })
       else await sock.sendMessage(chatId, { image: buffer }, { quoted: m })
     } catch (e) {
       console.log('[IDOSR] conversion sticker :', e?.message || e)
-      await replyErr('Conversion impossible : installe ffmpeg dans Termux (pkg install ffmpeg), puis réessaie.')
+      await replyErr('ma qdrtch n7awlo: khass ffmpeg ykon mthabet, w 3awd jarreb')
     }
     return
   }
 
-  // VC — effacer tout le chat pour tout le monde, sauf les PDF et PPTX.
+  // wipe — effacer tout le chat pour tout le monde, sauf les PDF et PPTX.
   // Propriétaire, ou admin du groupe. En groupe, le bot doit être admin
   // pour effacer les messages des autres ; en privé, WhatsApp ne permet
   // d'effacer pour tout le monde que ses propres messages.
-  if (cmd === 'vc') {
+  if (cmd === 'wipe') {
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
-      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('had lcommande ghir lowner w ladmine dyal lgroupe')
       return
     }
-    // Même si ni le propriétaire ni le bot ne sont admins du groupe, VC
+    // Même si ni le propriétaire ni le bot ne sont admins du groupe, wipe
     // efface les messages du bot lui-même pour tout le monde.
     const onlyOwn = isGroup && !await isBotAdmin(chatId)
     const result = await wipeChat(chatId, onlyOwn)
     if (!result.total) {
-      await replyErr('Aucun message en cache dans ce chat : VC ne peut effacer que les messages reçus pendant que le bot tournait.')
+      await replyErr('ma kayn hta message msajjel hna: wipe kaymsa7 ghir messages li waslo mli lbot kan khdam')
       return
     }
     return
   }
 
-  // rm — effacer le message cité pour tout le monde (des deux côtés).
+  // del — effacer le message cité pour tout le monde (des deux côtés).
   // Propriétaire, ou admin du groupe. En groupe, le bot doit être admin
   // pour effacer le message de quelqu'un d'autre ; en privé, WhatsApp ne
   // permet d'effacer pour tout le monde que ses propres messages.
-  if (cmd === 'rm') {
-    if (!quoted?.stanzaId) { await replyErr('Réponds au message à effacer, puis écris rm'); return }
+  if (cmd === 'del') {
+    if (!quoted?.stanzaId) { await replyErr('jawb 3la lmessage li bghiti tmsa7, w kteb del'); return }
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
-      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('had lcommande ghir lowner w ladmine dyal lgroupe')
       return
     }
     const fromMe = !!quoted.participant && digitsOf(quoted.participant) === digitsOf(sock.user?.id)
     if (isGroup && !fromMe && !await isBotAdmin(chatId)) {
-      await replyErr('ara adm b3da')
+      await replyErr('khassni nkon admin b3da')
       return
     }
     markBotDeleted(quoted.stanzaId)
@@ -839,50 +770,50 @@ admin`)
           participant: quoted.participant || undefined
         }
       })
-      // Retirer aussi du cache VC pour ne pas retenter plus tard.
+      // Retirer aussi du cache wipe pour ne pas retenter plus tard.
       try {
         const file = msgCacheFile(chatId)
         const entries = JSON.parse(fs.readFileSync(file, 'utf8'))
         fs.writeFileSync(file, JSON.stringify(entries.filter(e => e.id !== quoted.stanzaId)))
       } catch {}
     } catch (e) {
-      console.log('[IDOSR] rm :', e?.message || e)
-      await replyErr('Impossible d’effacer ce message pour tout le monde.')
+      console.log('[IDOSR] del :', e?.message || e)
+      await replyErr('ma qdrtch nmsa7 had lmessage 3la kolchi')
     }
     return
   }
 
-  // rmp — effacer uniquement les messages du bot pour tout le monde,
+  // delmine — effacer uniquement les messages du bot pour tout le monde,
   // sans avoir besoin d'être admin du groupe.
-  if (cmd === 'rmp') {
+  if (cmd === 'delmine') {
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
-      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('had lcommande ghir lowner w ladmine dyal lgroupe')
       return
     }
     await wipeChat(chatId, true)
     return
   }
 
-  // adm — promouvoir la personne taguée (@) admin du groupe, puis envoyer
+  // promote — promouvoir la personne taguée (@) admin du groupe, puis envoyer
   // sa photo de profil avec l'audio du propriétaire.
-  if (cmd === 'adm') {
-    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
+  if (cmd === 'promote') {
+    if (!isGroup) { await replyErr('had lcommande katkhadem ghir f lgroupe'); return }
     if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('had lcommande ghir lowner w ladmine dyal lgroupe')
       return
     }
     const targetRaw = getMentioned(m)[0] || quoted?.participant
-    if (!targetRaw) { await replyErr('Tag la personne avec @, puis écris adm'); return }
+    if (!targetRaw) { await replyErr('tagi chakhs b @, w kteb promote'); return }
     const target = jidNormalizedUser(targetRaw)
     if (!await isBotAdmin(chatId)) {
-      await replyErr('Je dois être admin du groupe pour promouvoir quelqu’un.')
+      await replyErr('khassni nkon admin dyal lgroupe bach ntala3 chi wa7d admin')
       return
     }
     try {
       await sock.groupParticipantsUpdate(chatId, [target], 'promote')
     } catch (e) {
-      console.log('[IDOSR] adm :', e?.message || e)
-      await replyErr('Impossible de promouvoir cette personne.')
+      console.log('[IDOSR] promote :', e?.message || e)
+      await replyErr('ma qdrtch ntala3 had chakhs admin')
       return
     }
     try {
@@ -893,28 +824,28 @@ admin`)
     return
   }
 
-  // SAM — activer l'effacement automatique de tout message/sticker du
-  // groupe pour tout le monde. SSAM — l'arrêter.
-  if (cmd === 'sam' || cmd === 'ssam') {
-    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
+  // lock — activer l'effacement automatique de tout message/sticker du
+  // groupe pour tout le monde. unlock — l'arrêter.
+  if (cmd === 'lock' || cmd === 'unlock') {
+    if (!isGroup) { await replyErr('had lcommande katkhadem ghir f lgroupe'); return }
     if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('had lcommande ghir lowner w ladmine dyal lgroupe')
       return
     }
-    if (cmd === 'sam' && !await isBotAdmin(chatId)) {
-      await replyErr('Je dois être admin du groupe pour effacer les messages des autres.')
+    if (cmd === 'lock' && !await isBotAdmin(chatId)) {
+      await replyErr('khassni nkon admin dyal lgroupe bach nmsa7 messages dyal lakhrin')
       return
     }
-    setSam(chatId, cmd === 'sam')
+    setSam(chatId, cmd === 'lock')
     return
   }
 
-  // w9 — taguer tout le groupe en caché : le message ne montre aucun @,
+  // tagall — taguer tout le groupe en caché : le message ne montre aucun @,
   // mais tous les membres reçoivent la mention.
-  if (cmd === 'w9') {
-    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
+  if (cmd === 'tagall') {
+    if (!isGroup) { await replyErr('had lcommande katkhadem ghir f lgroupe'); return }
     if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('had lcommande ghir lowner w ladmine dyal lgroupe')
       return
     }
     try {
@@ -922,8 +853,8 @@ admin`)
       const mentions = (meta.participants || []).map(p => p.id).filter(Boolean)
       await sock.sendMessage(chatId, { text: 'lol', mentions }, { quoted: m })
     } catch (e) {
-      console.log('[IDOSR] w9 :', e?.message || e)
-      await replyErr('Impossible de taguer le groupe.')
+      console.log('[IDOSR] tagall :', e?.message || e)
+      await replyErr('ma qdrtch ntagi lgroupe')
     }
     return
   }
@@ -935,7 +866,7 @@ admin`)
   if (cmd === 'play') {
     let url = text.trim().split(/\s+/)[1]
     if (!url || !/^https?:\/\//i.test(url)) {
-      await replyErr('Utilisation : play <lien>')
+      await replyErr('kteb: play <lien>')
       return
     }
     // Les liens de partage Instagram (/share/...) sont résolus vers le lien
@@ -1010,9 +941,9 @@ admin`)
     }
     if (!file || !fs.existsSync(file)) {
       if (/instagram\.com/i.test(url) && !cookies) {
-        await replyErr("Instagram bloque ce téléchargement sans connexion. Mettez un fichier cookies.txt (exporté depuis votre navigateur connecté à Instagram) dans le dossier du bot sur le téléphone, puis réessayez. Ne partagez jamais ce fichier.")
+        await replyErr("Instagram kay7bas telechargement bla connexion. dir fichier cookies.txt f dossier dyal lbot, w 3awd jarreb. ma tsift had lfichier l hta wa7d")
       } else {
-        await replyErr("Impossible de télécharger ce lien. Vérifiez le lien, ou réessayez dans un instant.")
+        await replyErr("ma qdrtch ntelecharger had lien. t2akad mno w 3awd jarreb")
       }
       return
     }
@@ -1046,7 +977,7 @@ admin`)
       }
     } catch (e) {
       console.log('[IDOSR] play envoi :', e.message)
-      await replyErr("Le fichier est téléchargé mais l'envoi a échoué (trop gros ?).")
+      await replyErr("lfichier ttelecharger walakin ma qdrtch nsifto, ymken kbir bzaf")
     } finally {
       try { fs.unlinkSync(file) } catch {}
       try { fs.rmSync(`${outBase}-dir`, { recursive: true, force: true }) } catch {}
@@ -1057,13 +988,13 @@ admin`)
     return
   }
 
-  // m3 <lien> — télécharger la musique d'un lien Spotify, YouTube Music
+  // music <lien> — télécharger la musique d'un lien Spotify, YouTube Music
   // ou YouTube et l'envoyer en audio. Spotify est protégé (DRM) : le bot
   // lit le titre du morceau puis le récupère sur YouTube via yt-dlp.
-  if (cmd === 'm3') {
+  if (cmd === 'music') {
     const url = text.trim().split(/\s+/)[1]
     if (!url || !/^https?:\/\//i.test(url)) {
-      await replyErr('Utilisation : m3 <lien>')
+      await replyErr('kteb: music <lien>')
       return
     }
     let target = url
@@ -1076,7 +1007,7 @@ admin`)
       } catch {}
       const m = spUrl.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|album|playlist|artist|episode|show)\/([A-Za-z0-9]+)/i)
       if (!m || m[1].toLowerCase() !== 'track') {
-        await replyErr("Envoie un lien Spotify d'un morceau (track), pas un album ou une playlist.")
+        await replyErr("sift lien Spotify dyal oghnya wa7da, machi album wla playlist")
         return
       }
       // oEmbed Spotify ne donne que le titre, sans l'artiste : la recherche
@@ -1111,13 +1042,13 @@ admin`)
         } catch {}
       }
       if (!query) {
-        await replyErr("Impossible de lire ce lien Spotify.")
+        await replyErr("ma qdrtch nqra had lien Spotify")
         return
       }
       target = `ytsearch1:${query} audio`
     }
     const cookies = fs.existsSync('./cookies.txt') ? './cookies.txt' : null
-    const outBase = `${STK_DIR}/m3-${Date.now()}`
+    const outBase = `${STK_DIR}/music-${Date.now()}`
     const outName = path.basename(outBase)
     let file = null
     try {
@@ -1135,17 +1066,17 @@ admin`)
         .sort((a, b) => (b.endsWith('.m4a') - a.endsWith('.m4a'))
           || fs.statSync(b).size - fs.statSync(a).size)[0] || null
     } catch (e) {
-      console.log('[IDOSR] m3 yt-dlp :', e.message)
+      console.log('[IDOSR] music yt-dlp :', e.message)
     }
     if (!file || !fs.existsSync(file)) {
-      await replyErr("Impossible de télécharger cette musique. Vérifiez le lien.")
+      await replyErr("ma qdrtch ntelecharger had loghnya. t2akad mn lien")
       return
     }
     try {
       await sock.sendMessage(chatId, { audio: { stream: fs.createReadStream(file) }, mimetype: 'audio/mp4', ptt: false })
     } catch (e) {
-      console.log('[IDOSR] m3 envoi :', e.message)
-      await replyErr("La musique est téléchargée mais l'envoi a échoué.")
+      console.log('[IDOSR] music envoi :', e.message)
+      await replyErr("loghnya ttelecharger walakin ma qdrtch nsiftha")
     } finally {
       try {
         for (const f of fs.readdirSync(STK_DIR).filter(f => f.startsWith(`${outName}.`))) {
@@ -1159,9 +1090,9 @@ admin`)
   // stop — propriétaire uniquement : fermer le groupe et expulser tous
   // les membres d'un coup (sauf le bot et le propriétaire).
   if (cmd === 'stop') {
-    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
-    if (!owner) { await replyErr('Cette commande est réservée au propriétaire.'); return }
-    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour expulser les membres.'); return }
+    if (!isGroup) { await replyErr('had lcommande katkhadem ghir f lgroupe'); return }
+    if (!owner) { await replyErr('had lcommande ghir lowner'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('khassni nkon admin dyal lgroupe bach nkhrej la3da2'); return }
     try { await sock.groupSettingUpdate(chatId, 'announcement') } catch {}
     try {
       const meta = await sock.groupMetadata(chatId)
@@ -1179,7 +1110,7 @@ admin`)
       console.log(`[IDOSR] stop dans ${chatId} : ${targets.length} membres expulsés, groupe fermé`)
     } catch (e) {
       console.log('[IDOSR] stop :', e?.message || e)
-      await replyErr("Impossible d'expulser tous les membres.")
+      await replyErr("ma qdrtch nkhrej kolchi")
     }
     return
   }
@@ -1188,17 +1119,17 @@ admin`)
   // un numéro par ligne (indicatif pays, sans +), dans un seul message.
   // Ajout par lots de 20, une minute entre chaque lot.
   if (cmd === 'add') {
-    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return }
+    if (!isGroup) { await replyErr('had lcommande katkhadem ghir f lgroupe'); return }
     if (!owner && !await isGroupAdmin(chatId, sender)) {
-      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('had lcommande ghir lowner w ladmine dyal lgroupe')
       return
     }
-    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour ajouter des membres.'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('khassni nkon admin dyal lgroupe bach nzid la3da2'); return }
     const numbers = [...new Set(text.split('\n').slice(1)
       .map(l => l.replace(/\D/g, ''))
       .filter(n => n.length >= 7 && n.length <= 15))].slice(0, 100)
     if (!numbers.length) {
-      await replyErr('Utilisation : add, puis un numéro par ligne, indicatif pays sans +.')
+      await replyErr('kteb add, w kol numero f ster bo7do b code dyal lblad bla +')
       return
     }
     {
@@ -1219,7 +1150,7 @@ admin`)
         if (i + 20 < numbers.length) await new Promise(r => setTimeout(r, 60000))
       }
       if (!added) failed = true
-      await reply(`Ajout terminé : ${added} ajoutés, ${failedCount} échecs (confidentialité ou numéro invalide).`)
+      await reply(`salina: ${added} tzado, ${failedCount} ma tzadoch (privacy wla numero ghalat)`)
     }
     return
   }
@@ -1228,10 +1159,10 @@ admin`)
   // redémarrage du bot, avec message « att 🔄 » devenu « Done ✅ ».
   if (cmd === 'reboot') {
     if (!owner) {
-      await replyErr('Cette commande est réservée au propriétaire.')
+      await replyErr('had lcommande ghir lowner')
       return
     }
-    const notice = await sock.sendMessage(chatId, { text: 'att 🔄' })
+    const notice = await sock.sendMessage(chatId, { text: 'tsna 🔄' })
     if (notice?.key?.id) {
       fs.writeFileSync('./tmp/reboot-pending.json', JSON.stringify({ chatId, id: notice.key.id }))
     }
@@ -1245,52 +1176,52 @@ admin`)
     return
   }
 
-  // ndlt — activer l'anti-suppression dans ce chat ; sdlt — l'arrêter.
+  // antidelete — activer l'anti-suppression dans ce chat ; antideleteoff — l'arrêter.
   // Tout message, photo ou sticker effacé est renvoyé par le bot.
-  if (cmd === 'ndlt' || cmd === 'sdlt') {
+  if (cmd === 'antidelete' || cmd === 'antideleteoff') {
     if (!owner && !(isGroup && await isGroupAdmin(chatId, sender))) {
-      await replyErr('Cette commande est réservée au propriétaire et aux admins du groupe.')
+      await replyErr('had lcommande ghir lowner w ladmine dyal lgroupe')
       return
     }
-    setNdlt(chatId, cmd === 'ndlt')
+    setNdlt(chatId, cmd === 'antidelete')
     return
   }
 
   // Les commandes suivantes : groupe uniquement, admins + propriétaire uniquement
   const needAdmin = async () => {
-    if (!isGroup) { await replyErr('Cette commande fonctionne uniquement dans un groupe.'); return false }
+    if (!isGroup) { await replyErr('had lcommande katkhadem ghir f lgroupe'); return false }
     if (owner) return true
     if (await isGroupAdmin(chatId, sender)) return true
-    await replyErr('Cette commande est réservée aux admins du groupe.')
+    await replyErr('had lcommande ghir ladmine dyal lgroupe')
     return false
   }
 
-  // bn8 — expulser la personne citée
-  if (cmd === 'bn8') {
+  // kick — expulser la personne citée
+  if (cmd === 'kick') {
     if (!await needAdmin()) return
-    if (!quoted?.participant) { await replyErr('Réponds au message de la personne à expulser, puis écris bn8'); return }
+    if (!quoted?.participant) { await replyErr('jawb 3la message dyal li bghiti tkhrej, w kteb kick'); return }
     const target = jidNormalizedUser(quoted.participant)
-    if (digitsOf(target) === digitsOf(sock.user?.id)) { await replyErr('Je ne peux pas m’expulser moi-même.'); return }
-    if (isOwnerJid(target)) { await replyErr('On n’expulse pas le propriétaire.'); return }
-    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour expulser quelqu’un.'); return }
+    if (digitsOf(target) === digitsOf(sock.user?.id)) { await replyErr('ma ymkench nkhrej rassi'); return }
+    if (isOwnerJid(target)) { await replyErr('lowner ma kaytkhrech'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('khassni nkon admin dyal lgroupe bach nkhrej chi wa7d'); return }
     try {
       await sock.groupParticipantsUpdate(chatId, [target], 'remove')
-    } catch (e) { await replyErr('Échec de l’expulsion : ' + (e?.message || 'erreur inconnue')) }
+    } catch (e) { await replyErr('ma qdrtch nkhrejo: ' + (e?.message || 'ghalat ma ma3rofch')) }
     return
   }
 
-  // FRG — fermer le groupe (seuls les admins peuvent écrire)
-  if (cmd === 'frg') {
+  // close — fermer le groupe (seuls les admins peuvent écrire)
+  if (cmd === 'close') {
     if (!await needAdmin()) return
-    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour le fermer.'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('khassni nkon admin dyal lgroupe bach nsdo'); return }
     await sock.groupSettingUpdate(chatId, 'announcement')
     return
   }
 
-  // OVG — ouvrir le groupe
-  if (cmd === 'ovg') {
+  // open — ouvrir le groupe
+  if (cmd === 'open') {
     if (!await needAdmin()) return
-    if (!await isBotAdmin(chatId)) { await replyErr('Je dois être admin du groupe pour l’ouvrir.'); return }
+    if (!await isBotAdmin(chatId)) { await replyErr('khassni nkon admin dyal lgroupe bach n7lo'); return }
     await sock.groupSettingUpdate(chatId, 'not_announcement')
     return
   }
@@ -1303,7 +1234,7 @@ admin`)
 }
 
 process.on('unhandledRejection', (e) => console.log('[IDOSR] unhandledRejection :', e?.message || e))
-console.log('IDOSR — bot minimal, commandes : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt sdlt play m3 reboot stop add rmp menu admin')
+console.log('IDOSR — commandes : ' + COMMANDS.join(' '))
 
 // Premier lancement : demander les numéros dans Termux et les garder
 // uniquement sur le téléphone (local.json, jamais publié sur GitHub).
@@ -1326,5 +1257,9 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-await ensureLocalConfig()
-startSocket()
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, handleCommand, blockPrivateStranger }
+export function __setSockForTest (value) { sock = value }
+if (process.env.IDOSR_TEST !== '1') {
+  await ensureLocalConfig()
+  startSocket()
+}

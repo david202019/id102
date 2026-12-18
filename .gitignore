@@ -1,10 +1,8 @@
 node_modules/
 id102Session/
-id102SessionAndroid/
 id102Session*-invalide-*/
 tmp/
 *.log
 local.json
 cookies.txt
-gemini-key.txt
 bin/

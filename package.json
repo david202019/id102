@@ -1,10 +1,9 @@
 {
   "dependencies": {
     "pino": "^9.0.0",
-    "qrcode-terminal": "^0.12.0",
     "@whiskeysockets/baileys": "7.2.1"
   },
-  "description": "Bot WhatsApp IDOSR \u2014 commandes minimales : pfp vi bn8 FRG OVG stp stv VC rm adm SAM SSAM w9 ndlt menu admin",
+  "description": "Bot WhatsApp IDOSR — menu admin pfp kick close open img vid wipe del delmine promote lock unlock tagall antidelete play music reboot stop add",
   "engines": {
     "node": ">=20"
   },
@@ -12,10 +11,8 @@
   "name": "idosr",
   "scripts": {
     "code": "node index.js code",
-    "start": "node index.js",
-    "patch": "node patch-baileys.js",
-    "postinstall": "node patch-baileys.js"
+    "start": "node index.js"
   },
   "type": "module",
-  "version": "1.19.5"
+  "version": "1.20.0"
 }
