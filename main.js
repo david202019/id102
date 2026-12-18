@@ -1196,8 +1196,10 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
       const j = await res.json()
       const u = j?.data?.user
       const pic = u?.profile_pic_url_hd || u?.profile_pic_url
-      if (pic) return pic
-      errors.push('api no pic')
+      // Verifier que la reponse concerne bien le compte demande, sinon
+      // on risque de renvoyer la photo du compte connecte (cookies).
+      if (pic && String(u?.username || '').toLowerCase() === username.toLowerCase()) return pic
+      errors.push(pic ? 'api wrong user @' + (u?.username || '?') : 'api no pic')
     } catch (e) { errors.push('api ' + e.message) }
   }
   // Page profil : og:image = photo de profil (visible meme compte prive),
@@ -1206,9 +1208,16 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
     const res = await fetchImpl(`https://www.instagram.com/${encodeURIComponent(username)}/`, { headers: { ...base, accept: 'text/html' }, redirect: 'follow' })
     if (res?.ok && !/\/accounts\/login/.test(res.url || '')) {
       const html = await res.text()
-      const m = html.match(/"profile_pic_url_hd"\s*:\s*"([^"]+)"/) ||
-        html.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i) ||
+      // og:image d'abord : sur une page profil, c'est la photo du compte
+      // visite. Le premier "profile_pic_url_hd" du HTML connecte est
+      // souvent celui du viewer (le compte des cookies), pas la cible.
+      let m = html.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i) ||
         html.match(/content=["']([^"']+)["'][^>]*property=["']og:image["']/i)
+      if (!m) {
+        // Sinon, profile_pic_url_hd uniquement pres du username cible.
+        const at = html.search(new RegExp('"username"\\s*:\\s*"' + username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"', 'i'))
+        if (at >= 0) m = html.slice(Math.max(0, at - 3000), at + 3000).match(/"profile_pic_url_hd"\s*:\s*"([^"]+)"/)
+      }
       if (m) return m[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&').replace(/\\\//g, '/')
       errors.push('html no pic')
     } else errors.push('html ' + (res?.status || '') + ' login')
