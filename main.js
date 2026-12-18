@@ -768,11 +768,8 @@ function isIdentityQuestion (q) {
     /(chno|chnou|شنو|ما).{0,10}(smiytek|smitek|سميتك|اسمك)/.test(t) ||
     /من أنت|من انت|qui es[- ]tu|ton nom|your name|who are you/.test(t)
 }
-// Question d'identite : reponse exacte demandee, dans le meme script
-// que la question, jamais le nom du profil.
-function identityAnswer (q) {
-  return /[\u0600-\u06FF]/.test(String(q || '')) ? 'ديها فكرك' : 'diha f krk'
-}
+// Question d'identite : plus de reponse toute faite, l'IA repond
+// logiquement (bot WhatsApp d'assistance), ton adapte au contexte.
 
 // Le nom du profil ne doit jamais apparaitre dans les reponses
 // (l'identite est repondue localement ci-dessous, sans le nom). Les modeles ont tendance a signer
@@ -802,6 +799,8 @@ function cleanPspsAnswer (text, profileName = botProfileName()) {
   // Presentation de soi au milieu d'une phrase : on la retire au lieu
   // de la remplacer par le nom du profil (ancien comportement).
   answer = answer
+    .replace(/\bdiha\s+f\s*krk\b[.!؟?\s]*/gi, '')
+    .replace(/ديها\s*فكرك[.!؟?\s]*/g, '')
     .replace(new RegExp(`\\b(?:ana|je suis|i am|i'm)\\s+${names}${version}\\s*[,.:;-]?\\s*`, 'gi'), '')
     .replace(new RegExp(`\\bsmiyti\\s+(?:hiya\\s+)?${names}${version}\\s*[,.:;-]?\\s*`, 'gi'), '')
     .replace(/^[\s,.:;-]+/, '')
@@ -950,9 +949,6 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
     // La question de l'heure se repond localement : pas d'appel IA,
     // donc jamais de "ma 3reftch" ni d'erreur reseau pour ca.
     if (isTimeQuestion(q)) return localTimeAnswer()
-    // L'identite se repond localement, exactement comme demande :
-    // jamais le nom du profil, jamais le nom du modele.
-    if (isIdentityQuestion(q)) return identityAnswer(q)
   }
   const providers = availableProviders()
   let ordered
@@ -998,7 +994,7 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   const nowText = new Intl.DateTimeFormat('fr-FR', {
     timeZone: 'Africa/Casablanca', dateStyle: 'full', timeStyle: 'short'
   }).format(new Date())
-  const system = `Nta bot WhatsApp. Ila soalek chi wa7d chkoun nta wla chno smiytek, jawb ghir b "diha f krk" w safi, bla ma tzid walo. Ma tktebch smiytek abadan f ay jawab : ma tbda biha, ma tsali biha, ma tsignich biha, w ma tkteb hta numero version (b7al v1.19.1). Jawb direct 3la soal bla ma t9adam rassek. Ma tgol abadan ana ChatGPT wla ay smiya okhra. Ila messages li fato fihom smiya wla version f lbedya, ma t3awdhomch. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
+  const system = `Nta bot WhatsApp dyal mosa3ada f had lgroup. Jawb dima jawab manti9i w mofid 3la soal. Ton dyalek ytbadel m3a lhadra : ila lhadra fiha dahk wla tflya, jawb b dahk w khfif ; ila soal ma39oul wla jiddi, jawb b jiddiya w wadah, bla dahk zayd. Ila soalek chi wa7d chkoun nta wla chno smiytek, jawb b manti9 : nta bot WhatsApp kay3awen nass f lgroup, bla ma tkteb smiya wla numero version, w bla ma tsigni jawabek. Ma tgol abadan ana ChatGPT wla ay smiya dyal modele. Ila messages li fato fihom smiya, version wla "diha f krk", ma t3awdhomch abadan. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
     'Ila soalek chi wa7d 3lach golti chi haja wla 3lach ma jawbtich, fasar lih sabab b wadah, w ma t3awdch nafs ljoumla li golti qbal. ' +
     'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.' +
     (image ? ' Kayna tsawra m3a soal : choufha mzyan, qra ay ktaba fiha, w jawb 3la soal 3la 7sab chno bayn fiha b sah. Ila lktaba ma baynach mzyan, golha b wadah w ma tkhtara3ch.' : '')
@@ -1975,7 +1971,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { parseInstaUsername, fetchInstaProfilePic, COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION }
+export { parseInstaUsername, fetchInstaProfilePic, COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
