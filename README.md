@@ -79,38 +79,11 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 
 ### `menu` — liste publique
 
-```text
-- menu: Command list
-- admin: Owner's orders
-- pfp: Don't try it
-- kick: Don't try it
-- close: lock the group
-- open: Open the group
-- img: sticker to image
-- vid: sticker to video
-- wipe: Delete group messages
-- del: Delete message
-- delmine: Delete bot messages
-- lock: Message lock
-- unlock: Open messages
-- antidelete: Delete ban
-- antideleteoff: Stop deletion
-- play: Video download
-- music: Music download
-- mfhmtx: Explain commands
-- psps: Ask bot
-```
+`menu` affiche les commandes publiques : `menu`, `admin`, `pfp`, `kick`, `close`, `open`, `img`, `vid`, `wipe`, `del`, `delmine`, `lock`, `unlock`, `antidelete`, `antideleteoff`, `play`, `music`, `mfhmtx` et `psps`. Leur rôle exact est expliqué en français dans le tableau ci-dessous.
 
 ### `admin` — section du propriétaire
 
-```text
-- promote: Admin UP
-- reboot: Update and restart
-- tagall: Don't try it
-- stop: Don't try it
-- promote: Admin UP
-- add: Add members
-```
+`admin` affiche uniquement les commandes du propriétaire : `promote`, `reboot`, `tagall`, `stop`, `promote` et `add`. Leur rôle exact est expliqué en français dans le tableau ci-dessous.
 
 ### Explication de chaque commande
 
