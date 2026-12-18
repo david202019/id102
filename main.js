@@ -670,7 +670,7 @@ const MENU_TEXT = `- menu: Command list
 const HELP_TEXT = `- menu: kaywrik lista dyal lcommandes
 - admin: kaywri lcommandes dyal lowner
 - mfhmtx: kaychra7 lik kol commande dyalach
-- psps: kteb psps w soalek, w lbot yjawbek; jawb 3la jawab dyalo bach tkamal lhadra bla ma t3awd psps
+- psps: kteb psps w soalek, w lbot yjawbek b bzaf dyal API kaytbdlou (Groq, Gemini, OpenRouter, Mistral, Cerebras); jawb 3la jawab dyalo bach tkamal lhadra bla ma t3awd psps
 - pfp: jawb 3la message dyal chi wa7d, w lbot ysift tsawrat profil dyalo
 - kick: jawb 3la message dyal chi wa7d, w lbot ykhrajo men lgroupe
 - close: kayssad lgroupe, ghir ladmine li yqadro yktbo
@@ -699,12 +699,12 @@ const ADMIN_TEXT = `- promote: Admin UP
 - add: Add members`
 
 
-// psps — conversation avec le bot, reponse courte en darija latine via Groq.
+// psps — conversation avec le bot, reponse courte en darija latine via plusieurs API IA en rotation.
 // "psps <question>" demarre ; repondre (citer) a la reponse du bot continue
 // la conversation avec le contexte, sans reecrire psps. Le bot cite chaque
-// question. La cle reste locale : GROQ_API_KEY ou groq-key.txt (ignore par
-// Git), jamais dans le code, jamais partagee.
-const GROQ_MODEL = 'openai/gpt-oss-20b'
+// question. Les cles restent locales (groq-key.txt, gemini-key.txt,
+// openrouter-key.txt, mistral-key.txt, cerebras-key.txt ou variables
+// d'environnement, ignores par Git), jamais dans le code.
 const GROQ_COOLDOWN_MS = 1000
 const groqLastBySender = new Map()
 let groqBusy = false
@@ -766,12 +766,28 @@ function isIdentityQuestion (q) {
     /qui es[- ]tu|ton nom|your name|who are you/.test(t)
 }
 
-function groqKey () {
-  const envKey = (process.env.GROQ_API_KEY || '').trim()
+// Fournisseurs IA de psps : rotation a chaque question pour varier les
+// reponses, repli automatique sur le suivant si erreur/429/vide.
+// Toutes les cles restent locales (fichier ignore par Git ou variable
+// d'environnement), jamais dans le code. Un fournisseur sans cle est
+// simplement ignore ; un seul suffit pour que psps marche.
+const AI_PROVIDERS = [
+  { id: 'groq', label: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', env: 'GROQ_API_KEY', file: './groq-key.txt', extra: { reasoning_effort: 'low' } },
+  { id: 'gemini', label: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', env: 'GEMINI_API_KEY', file: './gemini-key.txt', extra: {} },
+  { id: 'openrouter', label: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', model: process.env.OPENROUTER_MODEL || 'openrouter/free', env: 'OPENROUTER_API_KEY', file: './openrouter-key.txt', extra: {} },
+  { id: 'mistral', label: 'Mistral', url: 'https://api.mistral.ai/v1/chat/completions', model: process.env.MISTRAL_MODEL || 'mistral-small-latest', env: 'MISTRAL_API_KEY', file: './mistral-key.txt', extra: {} },
+  { id: 'cerebras', label: 'Cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', model: process.env.CEREBRAS_MODEL || 'gpt-oss-120b', env: 'CEREBRAS_API_KEY', file: './cerebras-key.txt', extra: {} }
+]
+let aiRotation = 0
+function providerKey (provider) {
+  const envKey = (process.env[provider.env] || '').trim()
   if (envKey) return envKey
   try {
-    return fs.readFileSync('./groq-key.txt', 'utf8').split(/\r?\n/).map(x => x.trim()).find(Boolean) || ''
+    return fs.readFileSync(provider.file, 'utf8').split(/\r?\n/).map(x => x.trim()).find(Boolean) || ''
   } catch { return '' }
+}
+function availableProviders () {
+  return AI_PROVIDERS.map(p => ({ ...p, key: providerKey(p) })).filter(p => p.key)
 }
 
 function isTimeQuestion (q) {
@@ -791,14 +807,19 @@ function localTimeAnswer () {
 async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, history = []) {
   const q = String(question || '').trim().slice(0, 1000)
   if (!q) { const e = new Error('no-question'); e.code = 'NO_QUESTION'; throw e }
-  // La question de l'heure se repond localement : pas d'appel Groq,
+  // La question de l'heure se repond localement : pas d'appel IA,
   // donc jamais de "ma 3reftch" ni d'erreur reseau pour ca.
   if (isTimeQuestion(q)) return localTimeAnswer()
   // L'identite se repond localement avec le nom du profil WhatsApp :
   // le modele ne doit jamais se presenter sous un autre nom.
   if (isIdentityQuestion(q)) return `ana ${botProfileName()}, lbot dyal had lgroupe`
-  const key = groqKey()
-  if (!key) { const e = new Error('no-key'); e.code = 'NO_KEY'; throw e }
+  const providers = availableProviders()
+  if (!providers.length) { const e = new Error('no-key'); e.code = 'NO_KEY'; throw e }
+  // Rotation : chaque question commence par le fournisseur suivant,
+  // puis essaie les autres en repli si erreur/429/reponse vide.
+  const start = aiRotation % providers.length
+  aiRotation = (aiRotation + 1) % 1000000
+  const ordered = providers.map((_, i) => providers[(start + i) % providers.length])
   const senderKey = digitsOf(sender) || String(sender || 'unknown')
   // Rythme psps : on attend un peu au lieu de refuser (cooldown/busy),
   // sinon la question "3lach?" tombe elle aussi en erreur.
@@ -820,23 +841,19 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
     'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.'
   let lastError = null
   try {
-    // Un retry : 429/5xx/vide/timeout sont frequents sur le free tier.
-    // gpt-oss est un modele de raisonnement : max_tokens trop petit =
-    // reponse vide, donc 800 + reasoning_effort low.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (attempt) await new Promise(r => setTimeout(r, 1500))
+    for (const provider of ordered) {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 30000)
       try {
-        const res = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+        const res = await fetchImpl(provider.url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.key}` },
           signal: controller.signal,
           body: JSON.stringify({
-            model: GROQ_MODEL,
-            temperature: 0.4,
+            model: provider.model,
+            temperature: 0.7,
             max_tokens: 800,
-            reasoning_effort: 'low',
+            ...provider.extra,
             messages: [
               { role: 'system', content: system },
               ...past,
@@ -847,44 +864,49 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
         if (!res?.ok) {
           let detail = ''
           try { detail = String(await res.text()).slice(0, 200) } catch {}
-          console.log(`[IDOSR] psps Groq status=${res?.status} attempt=${attempt + 1} ${detail}`)
-          const e = new Error('groq-' + (res?.status || 'error'))
-          e.code = res?.status === 429 ? 'COOLDOWN' : 'GROQ_ERROR'
+          console.log(`[IDOSR] psps ${provider.label} status=${res?.status} ${detail}`)
+          const e = new Error(provider.id + '-' + (res?.status || 'error'))
+          e.code = res?.status === 429 ? 'COOLDOWN' : 'AI_ERROR'
           e.status = res?.status
+          e.provider = provider.label
           throw e
         }
         const data = await res.json()
-        // Filet de securite : si le modele se presente quand meme comme
-        // ChatGPT, on remplace par le nom du profil WhatsApp.
-        const answer = String(data?.choices?.[0]?.message?.content || '').trim().slice(0, 1200)
+        const rawContent = data?.choices?.[0]?.message?.content
+        const textContent = Array.isArray(rawContent)
+          ? rawContent.map(part => part?.text || '').join('')
+          : String(rawContent || '')
+        const answer = textContent.trim().slice(0, 1200)
           .replace(/\b(ana|je suis|i am|i'm)\s+chat\s*gpt\b/gi, `$1 ${profileName}`)
           .replace(/\bsmiyti\s+(hiya\s+)?chat\s*gpt\b/gi, `smiyti ${profileName}`)
+          .replace(/\b(ana|je suis|i am|i'm)\s+(gemini|mistral|groq|openrouter|cerebras)\b/gi, `$1 ${profileName}`)
         if (!answer) {
-          console.log(`[IDOSR] psps Groq reponse vide attempt=${attempt + 1} finish=${data?.choices?.[0]?.finish_reason || '?'}`)
-          const e = new Error('empty'); e.code = 'GROQ_ERROR'; throw e
+          console.log(`[IDOSR] psps ${provider.label} reponse vide finish=${data?.choices?.[0]?.finish_reason || '?'}`)
+          const e = new Error('empty'); e.code = 'AI_ERROR'; e.provider = provider.label; throw e
         }
+        console.log(`[IDOSR] psps reponse via ${provider.label} (${provider.model})`)
         return answer
       } catch (e) {
         lastError = e
-        if (e?.name === 'AbortError') { lastError = new Error('timeout'); lastError.code = 'GROQ_ERROR' }
-        console.log(`[IDOSR] psps echec attempt=${attempt + 1} :`, lastError?.message || lastError)
+        if (e?.name === 'AbortError') { lastError = new Error('timeout'); lastError.code = 'AI_ERROR'; lastError.provider = provider.label }
+        console.log(`[IDOSR] psps echec ${provider.label} :`, lastError?.message || lastError)
       } finally {
         clearTimeout(timer)
       }
     }
-    throw lastError || new Error('groq-error')
+    throw lastError || new Error('ai-error')
   } finally {
     groqBusy = false
   }
 }
 
 function groqErrorText (e) {
-  if (e?.code === 'NO_KEY') return 'psps ma khdamach daba: khass lowner y7at cle Groq f groq-key.txt 3la lhost dyal lbot'
-  if (e?.status === 429) return 'ma qdrtch njawb daba, Groq gal tsna chwiya (erreur 429, bzaf dyal las2ila); 3awd jarreb chwiya men ba3d'
+  if (e?.code === 'NO_KEY') return 'psps ma khdamach daba: khass lowner y7at cle wa7da 3la l9al f groq-key.txt wla gemini-key.txt wla openrouter-key.txt 3la lhost dyal lbot'
+  if (e?.status === 429) return 'ma qdrtch njawb daba, lAPI gal tsna chwiya (erreur 429, bzaf dyal las2ila); 3awd jarreb chwiya men ba3d'
   if (e?.code === 'COOLDOWN') return 'tsna chwiya w 3awd solni, ma tktarch las2ila f marra wa7da'
   if (e?.code === 'NO_QUESTION') return 'kteb soalek: psps chno bghiti ta3raf?'
-  if (e?.status) return `ma qdrtch njawb daba, Groq rja3 b erreur ${e.status}; 3awd jarreb chwiya men ba3d`
-  return 'ma qdrtch njawb daba, lconnexion m3a Groq ma kamlatx; 3awd jarreb chwiya men ba3d'
+  if (e?.status) return `ma qdrtch njawb daba, lAPI rja3 b erreur ${e.status}; 3awd jarreb chwiya men ba3d`
+  return 'ma qdrtch njawb daba, lconnexion m3a lAPI ma kamlatx; 3awd jarreb chwiya men ba3d'
 }
 
 // Repondre (citer) a une reponse psps du bot continue la conversation :
@@ -1575,7 +1597,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, botProfileName, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
