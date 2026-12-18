@@ -1178,7 +1178,12 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
   const base = {
     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     'x-ig-app-id': '936619743392459',
+    'x-asbd-id': '129477',
+    'x-ig-www-claim': '0',
     'x-requested-with': 'XMLHttpRequest',
+    'sec-fetch-dest': 'empty',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-site': 'same-origin',
     referer: `https://www.instagram.com/${username}/`,
     'accept-language': 'fr-FR,fr;q=0.9,en;q=0.8',
     ...(cookie ? { cookie } : {}),
@@ -1202,6 +1207,18 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
       errors.push(pic ? 'api wrong user @' + (u?.username || '?') : 'api no pic')
     } catch (e) { errors.push('api ' + e.message) }
   }
+  // Recherche Instagram : web_profile_info renvoie parfois 404 pour un
+  // compte qui existe (prive ou filtre), topsearch le retrouve quand meme.
+  try {
+    const res = await fetchImpl(`https://www.instagram.com/web/search/topsearch/?query=${encodeURIComponent(username)}`, { headers: { ...base, accept: 'application/json' } })
+    if (res?.ok) {
+      const j = await res.json()
+      const hit = (j?.users || []).map(x => x?.user).find(u => String(u?.username || '').toLowerCase() === username.toLowerCase())
+      const pic = hit?.profile_pic_url_hd || hit?.profile_pic_url
+      if (pic) return pic
+      errors.push('search no match')
+    } else errors.push('search ' + res?.status)
+  } catch (e) { errors.push('search ' + e.message) }
   // Page profil : og:image = photo de profil (visible meme compte prive),
   // mais Instagram redirige souvent les anonymes vers /accounts/login/.
   try {
@@ -1214,9 +1231,17 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
       let m = html.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i) ||
         html.match(/content=["']([^"']+)["'][^>]*property=["']og:image["']/i)
       if (!m) {
-        // Sinon, profile_pic_url_hd uniquement pres du username cible.
-        const at = html.search(new RegExp('"username"\\s*:\\s*"' + username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"', 'i'))
-        if (at >= 0) m = html.slice(Math.max(0, at - 3000), at + 3000).match(/"profile_pic_url_hd"\s*:\s*"([^"]+)"/)
+        // Sinon, profile_pic_url(_hd) uniquement pres du username cible,
+        // en essayant chaque occurrence (la premiere n'est pas toujours
+        // l'objet du compte visite).
+        const re = new RegExp('"username"\\s*:\\s*"' + username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"', 'gi')
+        let hit
+        while (!m && (hit = re.exec(html))) {
+          m = html.slice(Math.max(0, hit.index - 3000), hit.index + 3000)
+            .match(/"profile_pic_url_hd"\s*:\s*"([^"]+)"/) ||
+            html.slice(Math.max(0, hit.index - 3000), hit.index + 3000)
+              .match(/"profile_pic_url"\s*:\s*"([^"]+)"/)
+        }
       }
       if (m) return m[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&').replace(/\\\//g, '/')
       errors.push('html no pic')
@@ -1295,7 +1320,12 @@ async function handleCommand (m, deps = {}) {
       let image = { url }
       try { image = await downloadInstaPic(url, deps.fetchImpl || globalThis.fetch) } catch {}
       await sock.sendMessage(chatId, { image, caption: '@' + username }, { quoted: m })
-    } catch { await replyErr('ma qdrtch njib tsawrat profil Instagram dyal @' + username + '. Instagram kay7bas talab bla connexion, dir cookies.txt dyal Instagram f dossier dyal lbot w 3awd jarreb. ma tsift had lfichier l hta wa7d') }
+    } catch (e) {
+      const notFound = /api 404/.test(e?.message || '') && /search no match/.test(e?.message || '')
+      await replyErr(notFound
+        ? 'ma l9itch compte Instagram @' + username + ', t2akked mn username wla lien'
+        : 'ma qdrtch njib tsawrat profil Instagram dyal @' + username + '. Instagram kay7bas talab bla connexion, dir cookies.txt dyal Instagram f dossier dyal lbot w 3awd jarreb. ma tsift had lfichier l hta wa7d')
+    }
     return
   }
 
