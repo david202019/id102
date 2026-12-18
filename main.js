@@ -1241,9 +1241,9 @@ async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
         // du compte, users/<id>/info/ donne la version HD.
         const id = hit.pk || hit.id
         if (id) {
-          const mobile = { ...base, 'user-agent': 'Instagram 320.0.0.42.101 Android (33/13; 420dpi; 1080x2400; samsung; SM-S911B; dm3q; qcom; fr_FR; 567067343352427)', 'x-ig-app-id': '567067343352427' }
+          // Pas d'user-agent mobile avec une session web : Instagram
+          // peut declencher un checkpoint de securite sur le compte.
           const attempts = [
-            [`https://i.instagram.com/api/v1/users/${id}/info/`, mobile],
             [`https://i.instagram.com/api/v1/users/${id}/info/`, base],
             [`https://www.instagram.com/api/v1/users/${id}/info/`, base]
           ]
