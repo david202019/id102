@@ -761,13 +761,19 @@ function botProfileName () {
 
 function isIdentityQuestion (q) {
   const t = String(q || '').toLowerCase()
-  return /(chkoun|chkon|chkun|شكون|من أنت|من انت).{0,15}(nta|nti|نتا|نتي|أنت|انت)/.test(t) ||
-    /(chno|chnou|شنو|ما).{0,15}(smiyt|smitek|smiytek|سميتك|اسمك)/.test(t) ||
-    /qui es[- ]tu|ton nom|your name|who are you/.test(t)
+  return /(chkoun|chkon|chkun|شكون).{0,15}(nta|nti|نتا|نتي|أنت|انت)/.test(t) ||
+    /(nta|nti|نتا|نتي).{0,10}(chkoun|chkon|chkun|شكون)/.test(t) ||
+    /(chno|chnou|شنو|ما).{0,10}(smiytek|smitek|سميتك|اسمك)/.test(t) ||
+    /من أنت|من انت|qui es[- ]tu|ton nom|your name|who are you/.test(t)
+}
+// Question d'identite : reponse exacte demandee, dans le meme script
+// que la question, jamais le nom du profil.
+function identityAnswer (q) {
+  return /[\u0600-\u06FF]/.test(String(q || '')) ? 'ديها فكرك' : 'diha f krk'
 }
 
-// Le nom du profil ne doit apparaitre que si on demande l'identite
-// (repondu localement ci-dessous). Les modeles ont tendance a signer
+// Le nom du profil ne doit jamais apparaitre dans les reponses
+// (l'identite est repondue localement ci-dessous, sans le nom). Les modeles ont tendance a signer
 // chaque reponse ("Delta v1.19.1. ...") et a imiter les anciens
 // messages du contexte : on retire donc ces prefixes/signatures de
 // la reponse ET de l'historique envoye, sinon le defaut se repete.
@@ -856,9 +862,9 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   // La question de l'heure se repond localement : pas d'appel IA,
   // donc jamais de "ma 3reftch" ni d'erreur reseau pour ca.
   if (isTimeQuestion(q)) return localTimeAnswer()
-  // L'identite se repond localement avec le nom du profil WhatsApp :
-  // le modele ne doit jamais se presenter sous un autre nom.
-  if (isIdentityQuestion(q)) return `ana ${botProfileName()}, lbot dyal had lgroupe`
+  // L'identite se repond localement, exactement comme demande :
+  // jamais le nom du profil, jamais le nom du modele.
+  if (isIdentityQuestion(q)) return identityAnswer(q)
   const providers = availableProviders()
   if (!providers.length) { const e = new Error('no-key'); e.code = 'NO_KEY'; throw e }
   // Rotation : chaque question commence par le fournisseur suivant,
@@ -890,7 +896,7 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   const nowText = new Intl.DateTimeFormat('fr-FR', {
     timeZone: 'Africa/Casablanca', dateStyle: 'full', timeStyle: 'short'
   }).format(new Date())
-  const system = `Nta bot WhatsApp, w smiytek f profil WhatsApp hiya "${profileName}", walakin had smiya ghir bach tjawb ila soalek chi wa7d chkoun nta wla chno smiytek. F ay jawab akhor ma tktebch smiytek abadan : ma tbda biha, ma tsali biha, ma tsignich biha, w ma tkteb hta numero version (b7al v1.19.1). Jawb direct 3la soal bla ma t9adam rassek. Ma tgol abadan ana ChatGPT wla ay smiya okhra. Ila messages li fato fihom smiya wla version f lbedya, ma t3awdhomch. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
+  const system = `Nta bot WhatsApp. Ila soalek chi wa7d chkoun nta wla chno smiytek, jawb ghir b "diha f krk" w safi, bla ma tzid walo. Ma tktebch smiytek abadan f ay jawab : ma tbda biha, ma tsali biha, ma tsignich biha, w ma tkteb hta numero version (b7al v1.19.1). Jawb direct 3la soal bla ma t9adam rassek. Ma tgol abadan ana ChatGPT wla ay smiya okhra. Ila messages li fato fihom smiya wla version f lbedya, ma t3awdhomch. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
     'Ila soalek chi wa7d 3lach golti chi haja wla 3lach ma jawbtich, fasar lih sabab b wadah, w ma t3awdch nafs ljoumla li golti qbal. ' +
     'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.'
   let lastError = null
@@ -1648,7 +1654,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
