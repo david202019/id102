@@ -1,5 +1,5 @@
 // IDOSR — bot WhatsApp minimal (Baileys 7)
-// Commandes : menu admin pfp kick close open img vid wipe del delmine
+// Commandes : menu admin mfhmtx pfp kick close open img vid wipe del delmine
 // promote lock unlock tagall antidelete antideleteoff play music reboot stop add
 // Liaison par code d'appairage uniquement (un seul téléphone).
 import './config.js'
@@ -617,7 +617,7 @@ async function startSocket () {
   })
 }
 
-const COMMANDS = ['menu', 'admin', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
+const COMMANDS = ['menu', 'admin', 'mfhmtx', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
 const MENU_TEXT = `- menu: Command list
 - admin: Owner's orders
 - pfp: Don't try it
@@ -634,7 +634,31 @@ const MENU_TEXT = `- menu: Command list
 - antidelete: Delete ban
 - antideleteoff: Stop deletion
 - play: Video download
-- music: Music download`
+- music: Music download
+- mfhmtx: Explain commands`
+const HELP_TEXT = `- menu: kaywrik lista dyal lcommandes
+- admin: kaywri lcommandes dyal lowner
+- mfhmtx: kaychra7 lik kol commande dyalach
+- pfp: jawb 3la message dyal chi wa7d, w lbot ysift tsawrat profil dyalo
+- kick: jawb 3la message dyal chi wa7d, w lbot ykhrajo men lgroupe
+- close: kayssad lgroupe, ghir ladmine li yqadro yktbo
+- open: kay7al lgroupe, kolchi yqdar ykteb
+- img: kay7awel sticker l tsawra
+- vid: kay7awel sticker l video
+- wipe: kaymsa7 messages dyal lgroupe l kolchi, ghir pdf w pptx li kaybqaw
+- del: jawb 3la message, w lbot ymsa7o l kolchi
+- delmine: kaymsa7 ghir messages dyal lbot
+- promote: tagi chi wa7d, w lbot ytal3o admin
+- lock: ay message tsift f lgroupe kaytmsa7 direct
+- unlock: kay7bas lock, w messages kaybqaw
+- tagall: kaytagi kolchi f lgroupe bla ma ybanou smiyathom, w kayjawb b lol
+- antidelete: ila chi wa7d msa7 message l kolchi, lbot kayrja3o
+- antideleteoff: kay7bas antidelete
+- play: 7at lien, w lbot yjib lik video wla tsawra dyalo
+- music: 7at lien, w lbot yjib lik lmosi9a dyalo b sawt
+- reboot: lbot kaydir mise a jour w kayt3awd ytchaghal, ghir lowner
+- stop: kayssad lgroupe w kaykhraj kolchi ghir lowner w lbot, ghir lowner
+- add: kayzid a3da2 l lgroupe, numero wa7d f kol satr`
 const ADMIN_TEXT = `- promote: Admin UP
 - reboot: Update and restart
 - tagall: Don't try it
@@ -686,6 +710,11 @@ async function handleCommand (m) {
   if (cmd === 'admin') {
     if (!owner) { await replyErr('had lcommande ghir lowner w ladmine'); return }
     await reply(ADMIN_TEXT)
+    return
+  }
+
+  if (cmd === 'mfhmtx') {
+    await reply(HELP_TEXT)
     return
   }
 
@@ -1248,7 +1277,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, handleCommand, blockPrivateStranger }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()

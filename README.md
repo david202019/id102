@@ -80,6 +80,7 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 |---|---|
 | `menu` | Affiche la liste des commandes publiques |
 | `admin` | Affiche les commandes du bot et la section réservée au propriétaire |
+| `mfhmtx` | Explique le rôle de chaque commande en darija latine |
 | `pfp` | En répondant à un message, envoie la photo de profil de son auteur |
 | `kick` | En répondant à un message, expulse son auteur du groupe |
 | `close` | Ferme le groupe : seuls les administrateurs peuvent écrire |
