@@ -629,38 +629,17 @@ const MENU_TEXT = `- menu: Command list
 - wipe: Delete group messages
 - del: Delete message
 - delmine: Delete bot messages
-- promote: Admin UP
 - lock: Message lock
 - unlock: Open messages
-- tagall: Don't try it
 - antidelete: Delete ban
 - antideleteoff: Stop deletion
 - play: Video download
-- music: Music download
+- music: Music download`
+const ADMIN_TEXT = `- promote: Admin UP
 - reboot: Update and restart
-- stop: Don't try it
-- add: Add members`
-const ADMIN_TEXT = `- menu: Command list
-- admin: Owner's orders
-- pfp: Don't try it
-- kick: Don't try it
-- close: lock the group
-- open: Open the group
-- img: sticker to image
-- vid: sticker to video
-- wipe: Delete group messages
-- del: Delete message
-- delmine: Delete bot messages
-- promote: Admin UP
-- lock: Message lock
-- unlock: Open messages
 - tagall: Don't try it
-- antidelete: Delete ban
-- antideleteoff: Stop deletion
-- play: Video download
-- music: Music download
-- reboot: Update and restart
 - stop: Don't try it
+- promote: Admin UP
 - add: Add members`
 
 // Private chat: ghir lowner li yqdar yahdar m3a lbot. Ay wa7d akhor
