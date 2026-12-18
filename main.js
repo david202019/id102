@@ -647,7 +647,7 @@ async function startSocket () {
   })
 }
 
-const COMMANDS = ['menu', 'admin', 'mfhmtx', 'psps', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
+const COMMANDS = ['menu', 'admin', 'mfhmtx', 'psps', 'profile', 'insta', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
 const MENU_TEXT = `- menu: Command list
 - admin: Owner's orders
 - pfp: Don't try it
@@ -690,7 +690,9 @@ const HELP_TEXT = `- menu: kaywrik lista dyal lcommandes
 - music: 7at lien, w lbot yjib lik lmosi9a dyalo b sawt
 - reboot: lbot kaydir mise a jour w kayt3awd ytchaghal, ghir lowner
 - stop: kayssad lgroupe w kaykhraj kolchi ghir lowner w lbot, ghir lowner
-- add: kayzid a3da2 l lgroupe, numero wa7d f kol satr`
+- add: kayzid a3da2 l lgroupe, numero wa7d f kol satr
+- profile: ghir lowner f prive, kteb profile w numero b code dyal lblad, w lbot yjib tsawrat profil WhatsApp w statut ila kanou baynin
+- insta: ghir lowner f prive, kteb insta w lien wla username dyal compte Instagram, w lbot yjib tsawrat profil dyalo`
 const ADMIN_TEXT = `- promote: Admin UP
 - reboot: Update and restart
 - tagall: Don't try it
@@ -1146,6 +1148,45 @@ async function blockPrivateStranger (m) {
   return true
 }
 
+
+// profile / insta — commandes privees du proprietaire uniquement.
+function parseInstaUsername (input = '') {
+  let v = String(input).trim()
+  const m = v.match(/instagram\.com\/([^/?#\s]+)/i)
+  if (m) v = decodeURIComponent(m[1])
+  v = v.replace(/^@/, '').replace(/\/$/, '')
+  if (['p','reel','reels','tv','stories','explore','accounts'].includes(v.toLowerCase())) return ''
+  return /^[A-Za-z0-9._]{1,30}$/.test(v) ? v : ''
+}
+async function fetchInstaProfilePic (username, fetchImpl = globalThis.fetch) {
+  const headers = { 'user-agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', 'x-ig-app-id': '936619743392459', accept: 'application/json,text/html' }
+  try {
+    const res = await fetchImpl(`https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`, { headers })
+    if (res?.ok) {
+      const j = await res.json()
+      const u = j?.data?.user
+      const url = u?.profile_pic_url_hd || u?.profile_pic_url
+      if (url) return url
+    }
+  } catch {}
+  const res = await fetchImpl(`https://www.instagram.com/${encodeURIComponent(username)}/`, { headers })
+  if (!res?.ok) throw new Error('insta ' + (res?.status || ''))
+  const html = await res.text()
+  const m = html.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i) || html.match(/content=["']([^"']+)["'][^>]*property=["']og:image["']/i)
+  if (!m) throw new Error('insta no pic')
+  return m[1].replace(/&amp;/g, '&')
+}
+function extractStatusText (value) {
+  if (!value) return ''
+  if (typeof value === 'string') return ''
+  if (Array.isArray(value)) { for (const v of value) { const t = extractStatusText(v); if (t) return t } return '' }
+  if (typeof value === 'object') {
+    for (const k of ['status','text','about']) if (typeof value[k] === 'string' && value[k].trim()) return value[k].trim()
+    for (const v of Object.values(value)) { const t = extractStatusText(v); if (t) return t }
+  }
+  return ''
+}
+
 async function handleCommand (m, deps = {}) {
   const chatId = m.key.remoteJid
   const isGroup = chatId?.endsWith('@g.us')
@@ -1170,6 +1211,37 @@ async function handleCommand (m, deps = {}) {
   try {
   const quoted = getQuoted(m)
   const owner = await isOwnerInChat(chatId, sender, isGroup, m)
+
+
+  if (cmd === 'profile' || cmd === 'insta') {
+    if (isGroup || !owner) { await replyErr('had lcommande ghir lowner f prive'); return }
+    if (cmd === 'profile') {
+      const number = args.filter(a => a.toLowerCase() !== 'x').join('').replace(/\D/g, '').replace(/^00/, '')
+      if (number.length < 7 || number.length > 15) { await replyErr('kteb profile w numero kamel b code dyal lblad, b7al profile 2126xxxxxxxx'); return }
+      const jid = number + '@s.whatsapp.net'
+      try {
+        if (sock.onWhatsApp) {
+          const found = await sock.onWhatsApp(number)
+          if (Array.isArray(found) && found.length && !found[0]?.exists) { await replyErr('had numero ma 3ndo WhatsApp'); return }
+        }
+      } catch {}
+      let pic = null, status = ''
+      try { pic = await sock.profilePictureUrl(jid, 'image') } catch {}
+      try { status = extractStatusText(await sock.fetchStatus(jid)) } catch {}
+      if (!pic && !status) { await replyErr('ma l9it la tsawra la statut baynin l had numero, ymken prive wla ma kayninch'); return }
+      const caption = '+' + number + (status ? '\n' + status : '')
+      if (pic) await sock.sendMessage(chatId, { image: { url: pic }, caption }, { quoted: m })
+      else await reply(caption)
+      return
+    }
+    const username = parseInstaUsername(args.find(a => !['x','profile'].includes(a.toLowerCase())) || '')
+    if (!username) { await replyErr('kteb insta w lien wla username dyal compte Instagram'); return }
+    try {
+      const url = await fetchInstaProfilePic(username, deps.fetchImpl || globalThis.fetch)
+      await sock.sendMessage(chatId, { image: { url }, caption: '@' + username }, { quoted: m })
+    } catch { await replyErr('ma qdrtch njib tsawrat profil Instagram dyal @' + username + ', ymken lcompte prive wla Instagram 7bas talab') }
+    return
+  }
 
   if (cmd === 'menu') {
     await reply(MENU_TEXT)
@@ -1772,7 +1844,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION }
+export { parseInstaUsername, fetchInstaProfilePic, COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()

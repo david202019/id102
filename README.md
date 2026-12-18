@@ -113,6 +113,8 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 | `reboot` | Propriétaire uniquement : met à jour le bot (`git pull`) et le redémarre |
 | `stop` | Propriétaire uniquement : ferme le groupe et expulse les membres, sauf le propriétaire et le bot |
 | `add` | Ajoute jusqu'à 100 membres, un numéro par ligne après la commande |
+| `profile <numéro>` | Propriétaire uniquement, en privé : envoie la photo de profil WhatsApp du numéro (avec indicatif pays) et son statut, s'ils sont visibles |
+| `insta <lien ou username>` | Propriétaire uniquement, en privé : envoie la photo de profil Instagram du compte indiqué |
 
 ## 🤖 `psps` — assistant IA avec vision
 
