@@ -15,7 +15,7 @@
 ![Node](https://img.shields.io/badge/Node-%3E%3D20-e01e1e?style=flat-square&logo=node.js&logoColor=white)
 ![Baileys](https://img.shields.io/badge/Baileys-7.2.1-e01e1e?style=flat-square)
 ![Platform](https://img.shields.io/badge/Termux%20%7C%20Linux%20%7C%20Windows-e01e1e?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.22.0-e01e1e?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.23.0-e01e1e?style=flat-square)
 
 **Bot WhatsApp personnel, léger et rapide.** Commandes sans préfixe, liaison par code d'appairage, pensé pour tourner 24/7 sur un téléphone (Termux) ou un PC.
 

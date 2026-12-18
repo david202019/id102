@@ -457,21 +457,48 @@ async function wipeChat (chatId, onlyOwn = false) {  const file = msgCacheFile(c
   return { total: entries.length, deleted, failed, kept: kept.length }
 }
 
+function unwrapMessage (msg) {
+  let cur = msg || {}
+  for (let i = 0; i < 5; i++) {
+    const inner = cur.ephemeralMessage?.message || cur.deviceSentMessage?.message ||
+      cur.viewOnceMessage?.message || cur.viewOnceMessageV2?.message ||
+      cur.viewOnceMessageV2Extension?.message || cur.documentWithCaptionMessage?.message
+    if (!inner) break
+    cur = inner
+  }
+  return cur
+}
+
+function textOfMessage (msg) {
+  const inner = unwrapMessage(msg)
+  return inner.conversation || inner.extendedTextMessage?.text ||
+    inner.imageMessage?.caption || inner.videoMessage?.caption ||
+    inner.documentMessage?.caption || ''
+}
+
 function getText (m) {
-  const msg = m.message || {}
-  return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || ''
+  return textOfMessage(m.message)
 }
 
 function getQuoted (m) {
-  const msg = m.message?.ephemeralMessage?.message || m.message || {}
-  const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo ||
-    msg.videoMessage?.contextInfo || msg.documentMessage?.contextInfo
+  const msg = unwrapMessage(m.message)
+  const holder = msg.extendedTextMessage || msg.imageMessage || msg.videoMessage ||
+    msg.documentMessage || msg.audioMessage || msg.stickerMessage || {}
+  const ctx = holder.contextInfo
   if (!ctx?.quotedMessage) return null
-  return { message: ctx.quotedMessage, stanzaId: ctx.stanzaId, participant: ctx.participant, mentionedJid: ctx.mentionedJid || [] }
+  return {
+    message: ctx.quotedMessage,
+    text: textOfMessage(ctx.quotedMessage),
+    stanzaId: ctx.stanzaId,
+    participant: ctx.participant,
+    // Certaines formes LID mettent l'auteur ailleurs : on garde tout.
+    participantAlt: ctx.participantAlt || ctx.remoteJidAlt || null,
+    mentionedJid: ctx.mentionedJid || []
+  }
 }
 
 function getMentioned (m) {
-  return m.message?.extendedTextMessage?.contextInfo?.mentionedJid || []
+  return unwrapMessage(m.message).extendedTextMessage?.contextInfo?.mentionedJid || []
 }
 
 async function isGroupAdmin (chatId, jid) {
@@ -678,7 +705,7 @@ const ADMIN_TEXT = `- promote: Admin UP
 // question. La cle reste locale : GROQ_API_KEY ou groq-key.txt (ignore par
 // Git), jamais dans le code, jamais partagee.
 const GROQ_MODEL = 'openai/gpt-oss-20b'
-const GROQ_COOLDOWN_MS = 3000
+const GROQ_COOLDOWN_MS = 1000
 const groqLastBySender = new Map()
 let groqBusy = false
 
@@ -698,8 +725,24 @@ function savePspsThread (chatId, sentId, history) {
   try { fs.writeFileSync(PSPS_FILE, JSON.stringify(pspsThreads)) } catch {}
 }
 function getPspsThread (chatId, quotedId) {
-  if (!chatId || !quotedId) return null
-  return pspsThreads[`${chatId}:${quotedId}`] || null
+  if (!quotedId) return null
+  if (chatId && pspsThreads[`${chatId}:${quotedId}`]) return pspsThreads[`${chatId}:${quotedId}`]
+  // Le chatId peut arriver sous une autre forme (LID vs numero) : on
+  // retrouve le fil par le seul id du message cite.
+  const suffix = `:${quotedId}`
+  const key = Object.keys(pspsThreads).find(k => k.endsWith(suffix))
+  return key ? pspsThreads[key] : null
+}
+
+// Le message cite vient-il du bot ? On compare toutes les formes d'id :
+// numero, LID, device suffix (2127...:12@s.whatsapp.net).
+function isBotParticipant (participant) {
+  if (!participant) return false
+  const digits = digitsOf(participant)
+  if (!digits) return false
+  const mine = [sock?.user?.id, sock?.user?.lid, sock?.user?.jid, global.botNumberCode]
+    .filter(Boolean).map(digitsOf)
+  return mine.includes(digits)
 }
 
 function groqKey () {
@@ -710,20 +753,36 @@ function groqKey () {
   } catch { return '' }
 }
 
+function isTimeQuestion (q) {
+  const t = String(q || '').toLowerCase()
+  return /(ch7al|c7al|sh7al|شحال).{0,12}(sa3a|sa3at|ساعة|الوقت|lwaqt|waqt)/.test(t) ||
+    /(sa3a|ساعة|الوقت|lwaqt).{0,12}(daba|دابا|الآن|الان)/.test(t) ||
+    /quelle heure|what time|tarikh|التاريخ|شنو النهار|chno nhar/.test(t)
+}
+
+function localTimeAnswer () {
+  const nowText = new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Africa/Casablanca', dateStyle: 'full', timeStyle: 'short'
+  }).format(new Date())
+  return `daba ${nowText} f lMaghrib`
+}
+
 async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, history = []) {
   const q = String(question || '').trim().slice(0, 1000)
   if (!q) { const e = new Error('no-question'); e.code = 'NO_QUESTION'; throw e }
+  // La question de l'heure se repond localement : pas d'appel Groq,
+  // donc jamais de "ma 3reftch" ni d'erreur reseau pour ca.
+  if (isTimeQuestion(q)) return localTimeAnswer()
   const key = groqKey()
   if (!key) { const e = new Error('no-key'); e.code = 'NO_KEY'; throw e }
-  const now = Date.now()
   const senderKey = digitsOf(sender) || String(sender || 'unknown')
-  if (groqBusy || now - (groqLastBySender.get(senderKey) || 0) < GROQ_COOLDOWN_MS) {
-    const e = new Error('cooldown'); e.code = 'COOLDOWN'; throw e
-  }
-  groqLastBySender.set(senderKey, now)
+  // Rythme psps : on attend un peu au lieu de refuser (cooldown/busy),
+  // sinon la question "3lach?" tombe elle aussi en erreur.
+  for (let i = 0; i < 40 && groqBusy; i++) await new Promise(r => setTimeout(r, 250))
+  const waitMs = GROQ_COOLDOWN_MS - (Date.now() - (groqLastBySender.get(senderKey) || 0))
+  if (waitMs > 0) await new Promise(r => setTimeout(r, Math.min(waitMs, GROQ_COOLDOWN_MS)))
+  groqLastBySender.set(senderKey, Date.now())
   groqBusy = true
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 30000)
   const past = (Array.isArray(history) ? history : [])
     .filter(h => (h?.role === 'user' || h?.role === 'assistant') && String(h.content || '').trim())
     .slice(-12)
@@ -731,38 +790,72 @@ async function askGroq (question, sender = '', fetchImpl = globalThis.fetch, his
   const nowText = new Intl.DateTimeFormat('fr-FR', {
     timeZone: 'Africa/Casablanca', dateStyle: 'full', timeStyle: 'short'
   }).format(new Date())
+  const system = `Nta bot WhatsApp smito IDOSR. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. ` +
+    'Ila soalek chi wa7d 3lach golti chi haja wla 3lach ma jawbtich, fasar lih sabab b wadah, w ma t3awdch nafs ljoumla li golti qbal. ' +
+    'Ma tgolch ghir "ma 3reftch" : ila ma 3reftich b sah, gol chno naqsek w a3ti ahsan jawab momkin.'
+  let lastError = null
   try {
-    const res = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: GROQ_MODEL,
-        temperature: 0.4,
-        max_tokens: 220,
-        messages: [
-          { role: 'system', content: `Nta bot WhatsApp smito IDOSR. Jawb ghir b darija latine (horof latiniya, bla horof arabiya), jawab qasir w wadah, 3la qad soal. Kamal lhadra b contexte dyal messages li fato. Ma tktebch markdown twil. Lwaqt daba f lMaghrib: ${nowText}. Ila ma 3reftich b sah, gol ma 3reftch.` },
-          ...past,
-          { role: 'user', content: q }
-        ]
-      })
-    })
-    if (!res?.ok) { const e = new Error('groq-' + (res?.status || 'error')); e.code = res?.status === 429 ? 'COOLDOWN' : 'GROQ_ERROR'; throw e }
-    const data = await res.json()
-    const answer = String(data?.choices?.[0]?.message?.content || '').trim().slice(0, 1200)
-    if (!answer) { const e = new Error('empty'); e.code = 'GROQ_ERROR'; throw e }
-    return answer
+    // Un retry : 429/5xx/vide/timeout sont frequents sur le free tier.
+    // gpt-oss est un modele de raisonnement : max_tokens trop petit =
+    // reponse vide, donc 800 + reasoning_effort low.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await new Promise(r => setTimeout(r, 1500))
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 30000)
+      try {
+        const res = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: GROQ_MODEL,
+            temperature: 0.4,
+            max_tokens: 800,
+            reasoning_effort: 'low',
+            messages: [
+              { role: 'system', content: system },
+              ...past,
+              { role: 'user', content: q }
+            ]
+          })
+        })
+        if (!res?.ok) {
+          let detail = ''
+          try { detail = String(await res.text()).slice(0, 200) } catch {}
+          console.log(`[IDOSR] psps Groq status=${res?.status} attempt=${attempt + 1} ${detail}`)
+          const e = new Error('groq-' + (res?.status || 'error'))
+          e.code = res?.status === 429 ? 'COOLDOWN' : 'GROQ_ERROR'
+          e.status = res?.status
+          throw e
+        }
+        const data = await res.json()
+        const answer = String(data?.choices?.[0]?.message?.content || '').trim().slice(0, 1200)
+        if (!answer) {
+          console.log(`[IDOSR] psps Groq reponse vide attempt=${attempt + 1} finish=${data?.choices?.[0]?.finish_reason || '?'}`)
+          const e = new Error('empty'); e.code = 'GROQ_ERROR'; throw e
+        }
+        return answer
+      } catch (e) {
+        lastError = e
+        if (e?.name === 'AbortError') { lastError = new Error('timeout'); lastError.code = 'GROQ_ERROR' }
+        console.log(`[IDOSR] psps echec attempt=${attempt + 1} :`, lastError?.message || lastError)
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    throw lastError || new Error('groq-error')
   } finally {
-    clearTimeout(timer)
     groqBusy = false
   }
 }
 
 function groqErrorText (e) {
   if (e?.code === 'NO_KEY') return 'psps ma khdamach daba: khass lowner y7at cle Groq f groq-key.txt 3la lhost dyal lbot'
+  if (e?.status === 429) return 'ma qdrtch njawb daba, Groq gal tsna chwiya (erreur 429, bzaf dyal las2ila); 3awd jarreb chwiya men ba3d'
   if (e?.code === 'COOLDOWN') return 'tsna chwiya w 3awd solni, ma tktarch las2ila f marra wa7da'
   if (e?.code === 'NO_QUESTION') return 'kteb soalek: psps chno bghiti ta3raf?'
-  return 'ma qdrtch njawb daba, 3awd jarreb men ba3d'
+  if (e?.status) return `ma qdrtch njawb daba, Groq rja3 b erreur ${e.status}; 3awd jarreb chwiya men ba3d`
+  return 'ma qdrtch njawb daba, lconnexion m3a Groq ma kamlatx; 3awd jarreb chwiya men ba3d'
 }
 
 // Repondre (citer) a une reponse psps du bot continue la conversation :
@@ -772,14 +865,25 @@ async function handlePspsFollowUp (m) {
   const chatId = m.key.remoteJid
   if (!chatId || m.key.fromMe) return false
   const quoted = getQuoted(m)
-  const thread = getPspsThread(chatId, quoted?.stanzaId)
-  if (!thread) return false
+  if (!quoted) return false
+  let thread = getPspsThread(chatId, quoted.stanzaId)
+  if (!thread) {
+    // Repli : citer n'importe quel message texte du bot continue la
+    // conversation, meme si le fil n'est pas retrouve (reboot, tmp
+    // perdu, stanzaId different). Le texte cite devient le contexte,
+    // donc "3lach golti hadchi?" s'explique au lieu de se repeter.
+    const fromBot = isBotParticipant(quoted.participant) || isBotParticipant(quoted.participantAlt)
+    if (!fromBot || !quoted.text?.trim()) return false
+    thread = { history: [{ role: 'assistant', content: quoted.text.trim().slice(0, 1000) }] }
+  }
   const text = getText(m).trim()
+  if (!text) return false
   const clean = text.startsWith(global.prefix) ? text.slice(1).trim() : text
   const [rawFirst, ...rest] = clean.split(/\s+/)
   const first = (rawFirst || '').toLowerCase()
   if (COMMANDS.includes(first) && first !== 'psps') return false
   const question = (first === 'psps' ? rest.join(' ') : clean).trim()
+  if (!question) return false
   const sender = chatId.endsWith('@g.us') ? (m.key.participant || '') : chatId
   const react = async (t) => { try { await sock.sendMessage(chatId, { react: { text: t, key: m.key } }) } catch {} }
   await react('🔄')
@@ -794,7 +898,15 @@ async function handlePspsFollowUp (m) {
     ])
   } catch (e) {
     failed = true
-    await sock.sendMessage(chatId, { text: groqErrorText(e) }, { quoted: m })
+    const errText = groqErrorText(e)
+    const sent = await sock.sendMessage(chatId, { text: errText }, { quoted: m })
+    // Le message d'erreur fait partie du fil : citer ce message et
+    // demander "3lach?" doit continuer, pas rester sans reponse.
+    savePspsThread(chatId, sent?.key?.id, [
+      ...(thread.history || []),
+      { role: 'user', content: question },
+      { role: 'assistant', content: errText }
+    ])
   } finally {
     await react(failed ? '❌' : '✅')
   }
@@ -831,7 +943,7 @@ async function handleCommand (m) {
     try { await sock.sendMessage(chatId, { react: { text, key: m.key } }) } catch {}
   }
   let failed = false
-  const replyErr = async (t) => { failed = true; await reply(t) }
+  const replyErr = async (t) => { failed = true; return reply(t) }
   await react('🔄')
   try {
   const quoted = getQuoted(m)
@@ -863,7 +975,14 @@ async function handleCommand (m) {
         { role: 'assistant', content: answer }
       ])
     } catch (e) {
-      await replyErr(groqErrorText(e))
+      const errText = groqErrorText(e)
+      const sent = await replyErr(errText)
+      // L'erreur fait partie du fil : citer ce message et demander
+      // "3lach?" continue la conversation.
+      savePspsThread(chatId, sent?.key?.id, [
+        { role: 'user', content: question },
+        { role: 'assistant', content: errText }
+      ])
     }
     return
   }
@@ -1427,7 +1546,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, handlePspsFollowUp, groqErrorText }
+export { COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
