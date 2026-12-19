@@ -79,7 +79,7 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 
 ### `menu` — liste publique
 
-`menu` affiche les commandes publiques : `menu`, `admin`, `pfp`, `kick`, `close`, `open`, `img`, `vid`, `wipe`, `del`, `delmine`, `lock`, `unlock`, `antidelete`, `antideleteoff`, `play`, `music`, `mfhmtx` et `psps`. Leur rôle exact est expliqué en français dans le tableau ci-dessous.
+`menu` affiche les commandes publiques : `menu`, `admin`, `pfp`, `kick`, `close`, `open`, `img`, `vid`, `vts`, `wipe`, `del`, `delmine`, `lock`, `unlock`, `antidelete`, `antideleteoff`, `play`, `music`, `mfhmtx` et `psps`. Leur rôle exact est expliqué en français dans le tableau ci-dessous.
 
 ### `admin` — section du propriétaire
 
@@ -99,6 +99,7 @@ Toutes les commandes s'écrivent sans préfixe. Les réponses du bot dans WhatsA
 | `open` | Ouvre le groupe : tous les membres peuvent écrire |
 | `img` | Convertit le sticker cité, ou le dernier sticker reçu, en image |
 | `vid` | Convertit le sticker cité, ou le dernier sticker reçu, en vidéo |
+| `vts` | Convertit une vidéo (envoyée avec la légende `vts` ou citée) en sticker avec son, jusqu'à 20 secondes, avec le son d'origine de la vidéo |
 | `wipe` | Efface pour tout le monde les messages connus du bot, sauf les PDF et PPTX |
 | `del` | En répondant à un message, l'efface pour tout le monde |
 | `delmine` | Efface pour tout le monde uniquement les messages envoyés par le bot |

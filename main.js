@@ -12,6 +12,8 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   downloadContentFromMessage,
+  prepareWAMessageMedia,
+  generateWAMessageFromContent,
   jidNormalizedUser,
   Browsers
 } from '@whiskeysockets/baileys'
@@ -20,6 +22,7 @@ import fs from 'fs'
 import path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
+import crypto from 'crypto'
 const execFileAsync = promisify(execFile)
 
 const SESSION = process.env.SESSION_DIR || global.sessionFolder || 'id102Session'
@@ -255,6 +258,114 @@ async function convertSticker (id, mode) {
   }
   await execFileAsync('ffmpeg', args)
   return { buffer: fs.readFileSync(out), kind: 'video' }
+}
+
+// vts — vidéo -> sticker avec son (audioStickerMessage). Le sticker est
+// un WebP animé 512x512 et le son un Ogg Opus séparé, liés dans le même
+// message ; l'EXIF du WebP porte le sha256 du son (tag 0x5741), comme
+// les stickers créés par WhatsApp. Durée plafonnée à 20 secondes.
+const VTS_MAX_SECONDS = 20
+const VTS_MAX_BYTES = 950 * 1024
+
+function addSoundStickerExif (webp, audio) {
+  const meta = JSON.stringify({
+    'sticker-pack-id': 'idosr-vts',
+    'sticker-pack-name': 'IDOSR',
+    'sticker-pack-publisher': 's7_osly',
+    emojis: ['🔊'],
+    'sound-sha256': crypto.createHash('sha256').update(audio).digest('base64')
+  })
+  const json = Buffer.from(meta, 'utf8')
+  // TIFF big-endian minimal : un tag 0x5741 ("WA") pointant sur le JSON.
+  const header = Buffer.alloc(8 + 2 + 12 + 4)
+  header.write('MM', 0, 'ascii')
+  header.writeUInt16BE(42, 2)
+  header.writeUInt32BE(8, 4) // offset du premier IFD
+  header.writeUInt16BE(1, 8) // un seul tag
+  header.writeUInt16BE(0x5741, 10)
+  header.writeUInt16BE(7, 12) // type UNDEFINED
+  header.writeUInt32BE(json.length, 14)
+  header.writeUInt32BE(header.length, 18) // offset des données
+  header.writeUInt32BE(0, 22) // pas d'IFD suivant
+  const exifData = Buffer.concat([header, json])
+  const chunk = Buffer.alloc(8 + exifData.length + (exifData.length % 2))
+  chunk.write('EXIF', 0, 'ascii')
+  chunk.writeUInt32LE(exifData.length, 4)
+  exifData.copy(chunk, 8)
+  const out = Buffer.concat([webp, chunk])
+  // Drapeau EXIF dans l'en-tête VP8X (premier chunk d'un WebP animé).
+  const vp8x = out.indexOf(Buffer.from('VP8X'))
+  if (vp8x >= 0 && vp8x + 12 < out.length) out[vp8x + 8] |= 0x08
+  out.writeUInt32LE(out.length - 8, 4) // taille RIFF
+  return out
+}
+
+async function convertVideoToSoundSticker (videoBuffer) {
+  const id = 'vts-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+  const input = path.join(STK_DIR, id + '.mp4')
+  const audioPath = path.join(STK_DIR, id + '.ogg')
+  fs.writeFileSync(input, videoBuffer)
+  try {
+    let duration = VTS_MAX_SECONDS
+    let hasAudio = true
+    try {
+      const { stdout } = await execFileAsync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', input])
+      const probe = JSON.parse(stdout)
+      duration = Math.min(parseFloat(probe.format?.duration) || VTS_MAX_SECONDS, VTS_MAX_SECONDS)
+      hasAudio = (probe.streams || []).some(s => s.codec_type === 'audio')
+    } catch {}
+    if (!hasAudio) { const e = new Error('no-audio'); e.code = 'NO_AUDIO'; throw e }
+    const seconds = Math.max(1, Math.ceil(duration))
+    await execFileAsync('ffmpeg', ['-y', '-i', input, '-t', String(duration), '-vn', '-map', '0:a:0',
+      '-c:a', 'libopus', '-b:a', '48k', '-ar', '48000', '-ac', '1', '-f', 'ogg', audioPath])
+    const audio = fs.readFileSync(audioPath)
+    // Animation : on baisse fps/qualité jusqu'à tenir sous la limite.
+    let sticker = null
+    for (const [fps, quality] of [[15, 60], [12, 50], [10, 40], [8, 30], [6, 25], [5, 20]]) {
+      const out = path.join(STK_DIR, id + '.webp')
+      await execFileAsync('ffmpeg', ['-y', '-i', input, '-t', String(duration), '-an',
+        '-vf', `fps=${fps},scale=512:512:force_original_aspect_ratio=increase,crop=512:512`,
+        '-c:v', 'libwebp_anim', '-loop', '0', '-q:v', String(quality), '-f', 'webp', out])
+      sticker = fs.readFileSync(out)
+      if (sticker.length <= VTS_MAX_BYTES) break
+    }
+    if (!sticker?.length) throw new Error('webp vide')
+    // Forme d'onde (64 valeurs) pour l'affichage du son.
+    let waveform = Buffer.alloc(64)
+    try {
+      const { stdout } = await execFileAsync('ffmpeg', ['-v', 'error', '-i', audioPath, '-ac', '1', '-ar', '8000', '-f', 's16le', '-'],
+        { encoding: 'buffer', maxBuffer: 8 * 1024 * 1024 })
+      const samples = Math.floor(stdout.length / 2)
+      for (let i = 0; i < 64; i++) {
+        let peak = 0
+        const from = Math.floor(samples * i / 64)
+        const to = Math.max(from + 1, Math.floor(samples * (i + 1) / 64))
+        for (let j = from; j < to && j < samples; j++) peak = Math.max(peak, Math.abs(stdout.readInt16LE(j * 2)))
+        waveform[i] = Math.min(100, Math.round(peak / 32768 * 100))
+      }
+    } catch {}
+    return { sticker: addSoundStickerExif(sticker, audio), audio, seconds, waveform }
+  } finally {
+    for (const ext of ['.mp4', '.ogg', '.webp']) {
+      try { fs.unlinkSync(path.join(STK_DIR, id + ext)) } catch {}
+    }
+  }
+}
+
+async function sendSoundSticker (chatId, sound, quotedMsg) {
+  const upload = { upload: sock.waUploadToServer }
+  const { audioMessage } = await prepareWAMessageMedia(
+    { audio: sound.audio, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: sound.seconds }, upload)
+  const { stickerMessage } = await prepareWAMessageMedia(
+    { sticker: sound.sticker, isAnimated: true, width: 512, height: 512 }, upload)
+  const content = {
+    audioStickerMessage: {
+      message: { stickerMessage: { ...stickerMessage, audioMessage: { ...audioMessage, waveform: sound.waveform } } }
+    }
+  }
+  const msg = generateWAMessageFromContent(chatId, content, { userJid: sock.user.id, quoted: quotedMsg })
+  await sock.relayMessage(chatId, msg.message, { messageId: msg.key.id })
+  return msg
 }
 
 // Cache des clés de messages reçus, pour wipe (effacer le chat pour tout le
@@ -647,7 +758,7 @@ async function startSocket () {
   })
 }
 
-const COMMANDS = ['menu', 'admin', 'mfhmtx', 'psps', 'profile', 'insta', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
+const COMMANDS = ['menu', 'admin', 'mfhmtx', 'psps', 'profile', 'insta', 'pfp', 'kick', 'close', 'open', 'img', 'vid', 'vts', 'wipe', 'del', 'delmine', 'promote', 'lock', 'unlock', 'tagall', 'antidelete', 'antideleteoff', 'play', 'music', 'reboot', 'stop', 'add']
 const MENU_TEXT = `- menu: Command list
 - admin: Owner's orders
 - pfp: Don't try it
@@ -656,6 +767,7 @@ const MENU_TEXT = `- menu: Command list
 - open: Open the group
 - img: sticker to image
 - vid: sticker to video
+- vts: video to sound sticker
 - wipe: Delete group messages
 - del: Delete message
 - delmine: Delete bot messages
@@ -677,6 +789,7 @@ const HELP_TEXT = `- menu: kaywrik lista dyal lcommandes
 - open: kay7al lgroupe, kolchi yqdar ykteb
 - img: kay7awel sticker l tsawra
 - vid: kay7awel sticker l video
+- vts: sift video b caption vts wla jawb 3la video b vts, w lbot y7awlo l sticker b sawt (tal 20 tanya)
 - wipe: kaymsa7 messages dyal lgroupe l kolchi, ghir pdf w pptx li kaybqaw
 - del: jawb 3la message, w lbot ymsa7o l kolchi
 - delmine: kaymsa7 ghir messages dyal lbot
@@ -1445,6 +1558,25 @@ async function handleCommand (m, deps = {}) {
     return
   }
 
+  // vts — vidéo (caption vts, ou citée) -> sticker avec son, 20s max.
+  if (cmd === 'vts') {
+    const own = unwrapMessage(m.message)
+    const quotedInner = quoted?.message ? unwrapMessage(quoted.message) : null
+    const videoMsg = own.videoMessage || quotedInner?.videoMessage
+    if (!videoMsg?.mediaKey) { await replyErr('sift video b caption vts, wla jawb 3la video b vts'); return }
+    try {
+      const video = await downloadToBuffer(videoMsg, 'video')
+      const sound = await convertVideoToSoundSticker(video)
+      await sendSoundSticker(chatId, sound, m)
+    } catch (e) {
+      console.log('[IDOSR] vts :', e?.message || e)
+      await replyErr(e?.code === 'NO_AUDIO'
+        ? 'had lvideo ma fihch sawt, sticker b sawt khasso video b sawt'
+        : 'ma qdrtch n7awlo l sticker b sawt: khass ffmpeg ykon mthabet, w 3awd jarreb')
+    }
+    return
+  }
+
   // wipe — effacer tout le chat pour tout le monde, sauf les PDF et PPTX.
   // Propriétaire, ou admin du groupe. En groupe, le bot doit être admin
   // pour effacer les messages des autres ; en privé, WhatsApp ne permet
@@ -1977,7 +2109,7 @@ async function ensureLocalConfig () {
   console.log('Enregistré dans local.json (local uniquement).')
 }
 
-export { parseInstaUsername, fetchInstaProfilePic, COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION }
+export { parseInstaUsername, fetchInstaProfilePic, COMMANDS, MENU_TEXT, ADMIN_TEXT, HELP_TEXT, handleCommand, blockPrivateStranger, askGroq, availableProviders, AI_PROVIDERS, botProfileName, cleanPspsAnswer, isIdentityQuestion, identityAnswer, handlePspsFollowUp, groqErrorText, getQuoted, isBotParticipant, savePspsThread, getPspsThread, extractPspsImage, downloadPspsImage, PSPS_IMAGE_MAX_BYTES, PSPS_DEFAULT_IMAGE_QUESTION, convertVideoToSoundSticker, addSoundStickerExif }
 export function __setSockForTest (value) { sock = value }
 if (process.env.IDOSR_TEST !== '1') {
   await ensureLocalConfig()
